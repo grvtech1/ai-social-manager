@@ -5,6 +5,15 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## Results, part 2: the app says "too early to tell" when it is (branch, not released)
+
+- **One rule before anything is called better**: one platform, the same age, the usual audience, at least 8 different videos on each side, a clear difference in the typical video, still there after rounding. Until then every screen says "too early to tell" and why.
+- The same rule for experiments, your own questions, the next-video card, "Your videos in groups", the weekly report, the series the calendar picks more often, and rule suggestions.
+- **Pairs and the rank test are a description only**: "In 64 of 64 pairs of videos ...". No screen shows a percentage as a chance of winning.
+- **Older answers are worked out again** before they are shown. Saved rows are not rewritten. Lines an older weekly report claimed from too little are left out when you open it.
+- **An old screen cannot turn on a suggestion** whose numbers have changed since: it says to refresh, and nothing changes. What you choose yourself, undo and your earlier answers stay as they were.
+- **A changed first sentence loses its old label** (question, outcome, ...). Undo gives it back. Published videos keep theirs.
+
 ## Results, part 1: one number for one post (branch, not released)
 
 - **One rule for a reading**, on Compare, Outcomes, experiments, your own questions and the weekly report: the number you typed for a check-in first (the latest one), else the reading nearest to that age, then the latest collected. Before, two screens could show two numbers for the same post.

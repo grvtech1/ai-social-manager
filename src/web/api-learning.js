@@ -3,7 +3,8 @@
 import { ok, readJson } from './http.js';
 import { currentVersion, getItem, latestRender } from '../content/store.js';
 import { addFeedback, feedbackFor, pickTag, RATINGS, syncLedger } from '../learning/ledger.js';
-import { confirmRule, expireRules, listRules, ruleChange, seedPack, suggestFromFeedback, suggestFromQc, undoRule } from '../learning/rules.js';
+import { confirmFromScreen, refreshSuggestions } from '../learning/confirm.js';
+import { expireRules, listRules, ruleChange, seedPack, suggestFromFeedback, suggestFromQc, undoRule } from '../learning/rules.js';
 import { MIN_VIDEOS, MUTE_FROM, qcCalibration } from '../learning/calibrate.js';
 import { writeHowHeJudges } from '../learning/how-he-judges.js';
 import { RULES, rulesForTag, TAGS } from '../learning/registry.js';
@@ -47,6 +48,7 @@ export function registerLearning(router, ctx) {
     syncLedger(db);
     expireRules(db);
     suggestFromFeedback(db);
+    refreshSuggestions(db);
     // How his QC ticks read (calibrate.js): shown as a table, and a mute suggested where they clearly support it.
     const calibration = qcCalibration(db);
     suggestFromQc(db, calibration);
@@ -64,6 +66,7 @@ export function registerLearning(router, ctx) {
     ok(res, writeHowHeJudges(db));
   });
 
-  router.post('/api/learning/rules/:key/confirm', (req, res, { key }) => ok(res, { rule: confirmRule(db, key, { by: 'owner' }) }));
+  // `seen`: the rev of the rule as the screen showed it, so an old screen cannot confirm other numbers than it showed.
+  router.post('/api/learning/rules/:key/confirm', async (req, res, { key }) => ok(res, { rule: confirmFromScreen(db, key, { seen: (await readJson(req, 1_000))?.seen, by: 'owner' }) }));
   router.post('/api/learning/rules/:key/undo', (req, res, { key }) => ok(res, { rule: undoRule(db, key, { by: 'owner' }) }));
 }

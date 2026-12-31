@@ -64,14 +64,16 @@ function published(db, { series, angle, watched, shares, title = 'Made up', days
 test('equal results leave the plan alone: weight 1.00; a real difference still counts', () => {
   const db = freshDb('learning-ties');
   const settings = settingsFor(db, { analytics: { minPostsForComparison: 5 } });
-  for (let i = 0; i < 5; i += 1) published(db, { series: 'one', angle: 'question', watched: 58, shares: 2 });
+  for (let i = 0; i < 8; i += 1) published(db, { series: 'one', angle: 'question', watched: 58, shares: 2 });
   assert.deepEqual(computeLearning(db, settings).seriesWeights, { one: 1 }, 'was 0.63');
-  for (let i = 0; i < 5; i += 1) published(db, { series: 'two', angle: 'outcome', watched: 58, shares: 2 });
+  for (let i = 0; i < 8; i += 1) published(db, { series: 'two', angle: 'outcome', watched: 58, shares: 2 });
   const even = computeLearning(db, settings);
   assert.deepEqual(even.seriesWeights, { one: 1, two: 1 });
-  for (let i = 0; i < 5; i += 1) published(db, { series: 'three', angle: 'contrast', watched: 80, shares: 9 });
+  for (let i = 0; i < 8; i += 1) published(db, { series: 'three', angle: 'contrast', watched: 80, shares: 9 });
   const now = computeLearning(db, settings);
-  assert.ok(now.seriesWeights.three > 1 && now.seriesWeights.one < 1 && now.seriesWeights.one === now.seriesWeights.two);
+  // Only 'three' is clearly apart from the other videos: half of what 'one' is held against equals it.
+  assert.ok(now.seriesWeights.three > 1);
+  assert.deepEqual([now.seriesWeights.one, now.seriesWeights.two], [1, 1]);
 });
 
 test('a weak post typed without its shares is never a winner: no "Part 2" idea for it, only for one that did well', () => {
@@ -87,11 +89,11 @@ test('a weak post typed without its shares is never a winner: no "Part 2" idea f
 test('openings are counted with their scores and none is named the better one', () => {
   const db = freshDb('learning-opening');
   const settings = settingsFor(db, { analytics: { minPostsForComparison: 4 } });
-  for (const watched of [40, 41, 42, 43]) published(db, { series: 'typed', angle: 'question', watched });
-  for (const watched of [80, 81, 82, 83]) published(db, { series: 'full', angle: 'outcome', watched, shares: 5 });
+  for (const watched of [40, 41, 42, 43, 44, 45, 46, 47]) published(db, { series: 'typed', angle: 'question', watched });
+  for (const watched of [80, 81, 82, 83, 84, 85, 86, 87]) published(db, { series: 'full', angle: 'outcome', watched, shares: 5 });
   published(db, { series: 'full', angle: 'outcome', watched: 10 });
   const state = computeLearning(db, settings);
-  assert.deepEqual(state.hooks.map((h) => [h.name, h.n]), [['outcome', 5], ['question', 4]]);
+  assert.deepEqual(state.hooks.map((h) => [h.name, h.n]), [['outcome', 9], ['question', 8]]);
   assert.ok(!('preferredHookAngle' in state));
   assert.ok(state.seriesWeights.full > 1 && state.seriesWeights.typed < 1);
 });

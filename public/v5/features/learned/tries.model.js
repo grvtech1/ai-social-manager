@@ -3,10 +3,10 @@
 // own numbers showed that how-to videos are sorted into the wrong side.
 import { LEARN as L } from '../../strings/en.learned.js';
 import { fill } from './age.js';
+import { CLAIM_PER_SIDE } from '../../core/claim.js';
 
 const T = L.tries;
 const DOUBTED = 'topic_type';
-const LIVE_MIN = 5;
 const ORDER = Object.freeze(['youtube', 'instagram', 'facebook']);
 
 const num = (x) => Number(x).toLocaleString('en-IN', { maximumFractionDigits: 1 });
@@ -32,6 +32,15 @@ function measure(row) {
   return fill(text, { h: row.compare_at_hours, metric: row.primary_metric });
 }
 
+/** How many of the pairs of videos each side had, and the exact rank test: a description, never a chance of winning. */
+function pairsLine(arms, description) {
+  if (!description?.total) return '';
+  const { first, second, total, rankP } = description;
+  const test = rankP === null ? '' : fill(T.rankTest, { p: rankP < 0.001 ? '< 0.001' : `= ${rankP.toFixed(3)}` });
+  if (first === second) return fill(T.pairsEven, { fav: first, total, test });
+  return fill(T.pairs, { fav: Math.max(first, second), total, side: sideName(arms[first > second ? 0 : 1].variant), test });
+}
+
 function platformLine([platform, result], need, doubted, hours) {
   const name = L.platform[platform] ?? platform;
   const arms = result.arms ?? [];
@@ -44,17 +53,19 @@ function platformLine([platform, result], need, doubted, hours) {
   const label = result.verdict?.label;
   if (missing > 0) return { counted, state: missing === 1 ? T.needOne : fill(T.needMany, { n: missing }), answered: null };
   if (doubted) return { counted, state: '', answered: null };
+  const pairs = pairsLine(arms, result.description);
+  const said = (state, answered = null) => ({ counted, state, answered, ...(pairs ? { pairs } : {}) });
   if (label === 'directional' && Number.isFinite(result.pBetter) && arms.length === 2) {
     const leader = result.pBetter >= 0.5 ? arms[1] : arms[0];
-    return { counted, state: fill(T.ahead, { platform: name, side: sideName(leader.variant) }), answered: leader.variant };
+    return said(fill(T.ahead, { platform: name, side: sideName(leader.variant) }), leader.variant);
   }
-  if (label === 'no_clear_difference') return { counted, state: fill(T.same, { platform: name }), answered: null };
-  return { counted, state: T.incomplete, answered: null };
+  if (label === 'no_clear_difference') return said(fill(T.same, { platform: name }));
+  return said(result.verdict?.reason === 'unseen' ? fill(T.unseen, { platform: name }) : T.incomplete);
 }
 
 function entry(row, live) {
   const doubted = row.variable === DOUBTED;
-  const need = Math.max(row.min_posts_per_arm ?? 0, live ? LIVE_MIN : 0);
+  const need = Math.max(row.min_posts_per_arm ?? 0, CLAIM_PER_SIDE);
   const platforms = Object.entries(row.result?.platforms ?? {})
     .sort(([a], [b]) => ORDER.indexOf(a) - ORDER.indexOf(b))
     .map((p) => platformLine(p, need, doubted, row.compare_at_hours));
@@ -68,7 +79,7 @@ function entry(row, live) {
     own: Boolean(asked(row)),
     sides: (row.variants ?? []).map(sideName),
     measure: measure(row),
-    platforms: platforms.map(({ counted, state }) => ({ counted, state })),
+    platforms: platforms.map(({ answered, ...line }) => line),
     empty: platforms.length ? '' : fill(T.needStart, { n: need }),
     stamp: leaders.length === 1 && !stopped ? 'likely' : 'early',
     doubt: doubted ? T.topicDoubt : '',

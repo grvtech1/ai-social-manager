@@ -19,7 +19,7 @@ const secondsOf = (post) => {
   return Number.isFinite(ms) ? ms / 1000 : undefined;
 };
 
-/** One platform of an answer. Views are shown as the middle video's (what the statistics compare), a rate as the average. */
+/** One platform of an answer. Each side shows its typical (middle) video: the number the statistics compare. */
 function platformAnswer(key, platform, result, posts) {
   const { metric, verdict } = result;
   // The videos the comparison used, no others.
@@ -30,7 +30,7 @@ function platformAnswer(key, platform, result, posts) {
   const beside = seconds.every((s) => s !== null);
   const arms = result.arms.map((arm, i) => ({
     variant: arm.variant, n: arm.n,
-    value: metric === 'views' ? arm.median : mean(numbersOf(arm.variant, (p) => valueOf(p, metric))),
+    value: Number.isFinite(arm.median) ? Math.round(arm.median * 10) / 10 : null,
     seconds: beside ? seconds[i] ?? null : null,
   }));
   const missing = Math.max(0, MIN_PER_SIDE - Math.min(...result.arms.map((arm) => arm.n)));

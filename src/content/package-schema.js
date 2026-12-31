@@ -493,7 +493,7 @@ export const packageSchema = z.object({
   hooks: z
     // template: the hook template the writer used (src/scripting/hooks.js), kept to compare results per template.
     // offerId + answerRef: the offer and the line that answers it, once he chose it (src/content/hook-answer.js).
-    .array(z.object({ text: text(120), angle: z.enum(['question', 'outcome', 'myth', 'contrast', 'news', 'mistake']), rationale: text(200), template: z.string().regex(/^[a-z-]{2,30}$/).optional(), offerId: hookChoiceSchema.shape.offerId.optional(), answerRef: answerRefSchema.nullable().optional() }))
+    .array(z.object({ text: text(120), angle: z.enum(['question', 'outcome', 'myth', 'contrast', 'news', 'mistake']), rationale: text(200), template: z.string().regex(/^[a-z-]{2,30}$/).optional(), offerId: hookChoiceSchema.shape.offerId.optional(), answerRef: answerRefSchema.nullable().optional(), angleDropped: z.literal(true).optional() }))
     .length(3),
   recommendedHook: z.number().int().min(0).max(2),
   // His pick, recorded when he chooses a hook: offer, text, answer link, revision, format (src/content/hook-answer.js).

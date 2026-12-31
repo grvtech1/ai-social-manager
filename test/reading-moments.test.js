@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { freshDb, settingsFor } from './helpers.js';
 import { snapshotAt, snapshotsAt } from '../src/analytics/collect.js';
 import { dashboardSummary, publishedPosts } from '../src/analytics/learning.js';
-import { videoValues } from '../src/analytics/bayes.js';
+import { exposureOf } from '../src/analytics/evidence.js';
 import { recordNumbers } from '../src/analytics/manual-numbers.js';
 import { postComparison } from '../src/analytics/post-comparison.js';
 import { catchUpSnapshots } from '../src/analytics/snapshots.js';
@@ -115,8 +115,7 @@ test('a rate takes its bottom number from the reading of its top number when the
   const cells = dashboardSummary(db, settings).outcomes.groups.find((g) => g.windowHours === 72).rows[0].cells;
   assert.deepEqual([cells.savedPer1000.value, cells.savedPer1000.nRead, cells.reach.value], [10, 1, 700]);
   // What weighs a video in a comparison uses the same two counts.
-  const [weighed] = videoValues([learned], 'saved_per_1k_reach', () => null);
-  assert.ok(Math.abs(weighed.value - 0.01) < 1e-9, `11 of 1,100, not of 700: ${weighed.value}`);
+  assert.equal(exposureOf(learned, 'saved_per_1k_reach'), 1100, '11 of 1,100, not of 700');
 });
 
 test('YouTube too; a corrected number is never the bottom of a rate', () => {

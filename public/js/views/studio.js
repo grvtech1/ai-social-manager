@@ -424,7 +424,7 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null, requestedTab = 
       <div class="shotsheet-btn-wrap"></div>
       <p><strong>Question:</strong> ${pkg.topic.question}<br><strong>Takeaway:</strong> ${pkg.topic.takeaway}<br><span class="muted small">Audience: ${pkg.topic.audience} · Series: ${pkg.topic.series} · ${pkg.generation.method}${pkg.generation.model ? ` (${pkg.generation.model})` : ''}</span></p>
       <h3>Hook options</h3>
-      <ol>${pkg.hooks.map((h, i) => html`<li>${i === pkg.recommendedHook ? html`<strong>${h.text}</strong> <span class="badge good">recommended</span>` : h.text} <span class="badge">${h.angle}</span><div class="help">${h.rationale}</div></li>`)}</ol>
+      <ol>${pkg.hooks.map((h, i) => html`<li>${i === pkg.recommendedHook ? html`<strong>${h.text}</strong> <span class="badge good">recommended</span>` : h.text} ${h.angleDropped ? '' : html`<span class="badge">${h.angle}</span>`}<div class="help">${h.rationale}</div></li>`)}</ol>
       <p class="small">Why: ${pkg.hookRationale}</p>
       ${pkg.experiment ? html`<p class="small"><span class="badge info">Experiment</span> ${STUDIO.experimentLabel(EXPERIMENT_SIDES, pkg.experiment.variant)}</p>` : ''}
       <h3>Points</h3>

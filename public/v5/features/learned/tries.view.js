@@ -9,7 +9,7 @@ function entry(t) {
   return html`<div class="learn-entry">
     <div class="learn-head"><h3>${t.question}</h3>${stamp(t.stamp)}</div>
     <p class="learn-note">${t.measure}</p>
-    ${t.empty ? html`<p>${t.empty}</p>` : t.platforms.map((p) => html`<p>${p.counted} ${p.state ? html`<b>${p.state}</b>` : ''}</p>`)}
+    ${t.empty ? html`<p>${t.empty}</p>` : t.platforms.map((p) => html`<p>${p.counted} ${p.state ? html`<b>${p.state}</b>` : ''}${p.pairs ? html` <small>${p.pairs}</small>` : ''}</p>`)}
     ${t.doubt ? html`<p>${t.doubt}</p>` : ''}
     ${t.next ? html`<p class="learn-note">${t.next}</p>` : ''}
     ${t.stopped ? html`<p class="learn-note">${t.own ? T.ownStopped : T.stopped}</p>

@@ -1,12 +1,14 @@
 // Experiments, dashboard summary and the weekly report. Comparisons are always within one
-// platform, at the same post age, with explicit sample sizes and uncertainty.
+// platform, at the same post age, among ordinary posts, with explicit sample sizes and uncertainty; a side is called
+// better only by the one rule of public/v5/core/claim.js.
 import { calculated, CALCULATED_LABELS } from './metrics.js';
-import { lowerIsBetter, pBetter, videoValues } from './bayes.js';
+import { judge } from './verdict.js';
+import { CLAIM_METHOD, CLAIM_PER_SIDE, claim, median } from '../../public/v5/core/claim.js';
 import { snapshotsAt, unavailableForPublished } from './collect.js';
 import { buildOutcomes } from './outcome-cohorts.js';
 import { audienceOf, comparable, excludedLines, pickSides, trialType } from './evidence.js';
 import { spendSummary } from '../core/costs.js';
-import { detectedVariant, isDetected, minPerArm } from '../learning/experiments-live.js';
+import { detectedVariant, isDetected, minPerArm, VARIANT_LABELS } from '../learning/experiments-live.js';
 import { metricFor, questionOf, sidesOf } from '../learning/own-questions.js';
 import { loadSettings } from '../core/settings.js';
 import { sideName } from '../../public/v5/features/learned/tries.model.js'; // pure: a side in words ("under:45" is "Under 45 s")
@@ -15,49 +17,20 @@ import { TOPIC_LABELS, topicTypeOf } from '../learning/topic-type.js';
 import { addDaysToDateStr, localDate, localTime, localWeekday, newId, nowIso, parseJson } from '../core/util.js';
 import { notFound, invalid } from '../core/errors.js';
 import { isRecordingOrigin } from '../content/recording-origin.js';
+import { opensWithHook } from '../content/spoken-opening.js';
 
 // Every platform he publishes to is read, each on its own (Facebook was left out until 19 Oct 2026).
 const PLATFORMS = Object.freeze(['youtube', 'instagram', 'facebook']);
-// An experiment's lead: one variant better with at least this likelihood (bayes.js).
-const LIKELY = 0.95;
-
-const median = (xs) => {
-  if (!xs.length) return null;
-  const s = [...xs].sort((a, b) => a - b);
-  const m = Math.floor(s.length / 2);
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-};
-
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** 90% bootstrap interval for median(B) − median(A). Deterministic (seeded). */
-export function bootstrapMedianDiff(a, b, iterations = 2000, seed = 42) {
-  const rnd = mulberry32(seed);
-  const pick = (xs) => Array.from({ length: xs.length }, () => xs[Math.floor(rnd() * xs.length)]);
-  const diffs = [];
-  for (let i = 0; i < iterations; i += 1) diffs.push(median(pick(b)) - median(pick(a)));
-  diffs.sort((x, y) => x - y);
-  return { low: diffs[Math.floor(iterations * 0.05)], high: diffs[Math.floor(iterations * 0.95)], point: median(b) - median(a) };
-}
-
 /** The hook angle a video chose, or null for a recording-first video (its hook angles are made up, not chosen). */
-export const hookAngleOf = (pkg) => (isRecordingOrigin(pkg) ? null : pkg?.hooks?.[pkg.recommendedHook]?.angle ?? null);
+export const hookAngleOf = (pkg) => (isRecordingOrigin(pkg) || !opensWithHook(pkg) ? null : pkg?.hooks?.[pkg.recommendedHook]?.angle ?? null);
+const HOOK_EXPERIMENTS = ['hook_angle', 'hook_style']; // about how it opens: void once it opens another way
 
 // The package fields the post list reads, in the order of the array the query returns (broken JSON gives none, as {} did).
-const USED_PACKAGE_PATHS = ['$.topic.series', '$.generation.method', '$.generation.provider', '$.recommendedHook', '$.hooks', '$.scenes[0].narration', '$.experiment', '$.hookChoice', '$.presenter.mode', '$.platforms.youtube.title', '$.takePlan.lines'];
+const USED_PACKAGE_PATHS = ['$.topic.series', '$.generation.method', '$.generation.provider', '$.recommendedHook', '$.hooks', '$.scenes[0].narration', '$.experiment', '$.hookChoice', '$.presenter.mode', '$.platforms.youtube.title', '$.takePlan.lines', '$.takePlan.wordCuts', '$.takePlan.takeExcludes'];
 const usedPackage = (text) => {
   if (!text) return {};
-  const [series, method, provider, recommendedHook, hooks, narration, experiment, hookChoice, presenterMode, ytTitle, takeLines] = JSON.parse(text);
-  return { topic: { series }, generation: { method, provider }, recommendedHook, hooks, scenes: [{ narration }], experiment, hookChoice, presenter: { mode: presenterMode }, platforms: { youtube: { title: ytTitle } }, takePlan: { lines: takeLines } };
+  const [series, method, provider, recommendedHook, hooks, narration, experiment, hookChoice, presenterMode, ytTitle, takeLines, wordCuts, takeExcludes] = JSON.parse(text);
+  return { topic: { series }, generation: { method, provider }, recommendedHook, hooks, scenes: [{ narration }], experiment, hookChoice, presenter: { mode: presenterMode }, platforms: { youtube: { title: ytTitle } }, takePlan: { wordCuts: wordCuts ?? undefined, takeExcludes: takeExcludes ?? undefined, lines: takeLines } };
 };
 
 /** Published posts with their package facts and a snapshot at `ageHours`. */
@@ -79,9 +52,10 @@ export function publishedPosts(db, ageHours = 72) {
       return {
         id: p.id, contentId: p.content_id, platform: p.platform, title: p.title, series: pkg.topic?.series ?? p.series, pillar: p.pillar,
         durationSeconds: p.duration_s, durationBucket: p.duration_s ? (p.duration_s < 30 ? '<30s' : p.duration_s < 45 ? '30–45s' : '45s+') : 'unknown',
-        hookAngle: hookAngleOf(pkg), opening: OPENING_LABELS[openingTypeOf(pkg)], experiment: pkg.experiment ?? null, mode: p.mode, url: p.remote_url,
+        hookAngle: hookAngleOf(pkg), opening: OPENING_LABELS[openingTypeOf(pkg)],
+        experiment: HOOK_EXPERIMENTS.includes(pkg.experiment?.variable) && !opensWithHook(pkg) ? null : pkg.experiment ?? null, mode: p.mode, url: p.remote_url,
         // E3 (outcome-cohorts.js): the hook record of the published version, and the Instagram trial label.
-        hookChoice: pkg.hookChoice ?? null, trial: p.platform === 'instagram' ? trialType(p.options_json) : null,
+        hookChoice: opensWithHook(pkg) ? pkg.hookChoice ?? null : null, trial: p.platform === 'instagram' ? trialType(p.options_json) : null,
         // Whose audience it was (evidence.js): only 'ordinary' posts are held against each other.
         audience: audienceOf({ platform: p.platform, options: p.options_json, mode: p.mode }),
         // Who spoke (why-views.js speakerOf), for the experiments that read it from the video itself.
@@ -102,18 +76,6 @@ function primaryValue(post, metric) {
   return post.calc[metric] ?? post.raw[metric];
 }
 
-// Two sides are compared; of three or more, the answer would depend on which two were written first.
-const manySides = (n) => ({ label: 'many_sides', text: `This test has ${n} sides. The app compares two at a time, so it names no leader. Look at the number of each side, or start a new test with two of them.` });
-
-/** The second side against the first: the interval of the middle values and the chance that it is better. The same draws whichever side is written first, so the order never changes the answer. */
-function comparePair(first, second, metric) {
-  if (first.variant > second.variant) {
-    const { interval, chance } = comparePair(second, first, metric);
-    return { interval: { low: 0 - interval.high, high: 0 - interval.low, point: 0 - interval.point }, chance: chance === null ? null : Math.round((1 - chance) * 1000) / 1000 };
-  }
-  return { interval: bootstrapMedianDiff(first.values, second.values), chance: pBetter(first.weighed, second.weighed, metric)?.pBetter ?? null };
-}
-
 /** Per platform: each side's videos and middle value, and what can be said. `posts` carry their side in `experiment.variant`. */
 export function compareSides(posts, { variants, need, atHours, metricOn, nameOf = (v) => v }) {
   const byPlatform = {};
@@ -123,80 +85,77 @@ export function compareSides(posts, { variants, need, atHours, metricOn, nameOf 
     if (!on.some((p) => Number.isFinite(primaryValue(p, metric)))) continue;
     // One list for all that is said here: the videos that may stand for each side (evidence.js), each once.
     const sides = pickSides(on, { variants, sideOf: (p) => p.experiment.variant, metric, valueOf: (p) => primaryValue(p, metric) });
-    const usable = videoValues(sides.arms.flatMap((arm) => arm.posts), metric, (p) => primaryValue(p, metric));
-    const arms = variants.map((variant) => {
-      const mine = usable.filter((x) => x.post.experiment.variant === variant);
-      const values = mine.map((x) => primaryValue(x.post, metric));
-      return { variant, n: mine.length, median: median(values), values, weighed: mine.map((x) => x.value) };
+    const arms = sides.arms.map(({ variant, posts: mine }) => {
+      const values = mine.map((p) => primaryValue(p, metric));
+      return { variant, n: mine.length, median: median(values), values };
     });
     const leftOut = sides.excluded.noNumber;
-    const enough = arms.every((a) => a.n >= need);
-    // 0 against 1 view is a platform nobody sees, not a better kind of video.
-    const unseen = metric === 'views' && arms.every((a) => !(a.median >= MIN_MEDIAN_VIEWS));
-    let verdict;
-    let interval = null;
-    let chance = null;
-    if (arms.length > 2) {
-      verdict = manySides(arms.length);
-    } else if (!enough || arms.length < 2) {
-      verdict = { label: 'insufficient', text: `Not enough posts yet (need ${need} per variant with ${metric} at ~${atHours}h; have ${arms.map((a) => `${nameOf(a.variant)}: ${a.n}`).join(', ')}).` };
-    } else if (unseen) {
-      verdict = { label: 'insufficient', text: `Almost no views on either side (both medians under ${MIN_MEDIAN_VIEWS}): nothing to compare yet.` };
-    } else {
-      // How likely the second variant is better, the video as the unit (bayes.js); for a skip rate, lower is better.
-      ({ interval, chance } = comparePair(...arms, metric));
-      const p = chance ?? 0.5;
-      const leader = nameOf(p >= 0.5 ? arms[1].variant : arms[0].variant);
-      const direction = lowerIsBetter(metric) ? 'lower is better' : 'higher is better';
-      const diff = `median difference ${interval.point.toFixed(2)}, 90% interval ${interval.low.toFixed(2)} to ${interval.high.toFixed(2)}`;
-      verdict = Math.max(p, 1 - p) >= LIKELY
-        ? { label: 'directional', text: `"${leader}" is likely better on ${metric} (${direction}): ${Math.round(Math.max(p, 1 - p) * 100)}% likely, each video counted once (${diff}). Treat as a lead to re-test, not a rule.` }
-        : { label: 'no_clear_difference', text: `No clear difference: "${nameOf(arms[1].variant)}" is better with ${Math.round(p * 100)}% likelihood (${direction}; ${diff}).` };
-    }
+    const judged = judge(arms, metric, { need, nameOf });
+    const { interval, pBetter, description } = judged;
+    let { verdict } = judged;
     const missing = leftOut ? [`${leftOut === 1 ? '1 post is' : `${leftOut} posts are`} not counted: no number from about ${atHours} hours after posting.`] : [];
     verdict = { ...verdict, text: [verdict.text, ...missing, ...excludedLines(sides.excluded)].join(' ') };
     const seriesMix = arms.map((a) => `${nameOf(a.variant)}: ${[...new Set(on.filter((p) => p.experiment.variant === a.variant).map((p) => p.series))].join('/') || '—'}`);
-    byPlatform[platform] = { metric, arms: arms.map(({ values, weighed, ...rest }) => rest), leftOut, excluded: sides.excluded, interval, pBetter: chance, verdict, confounders: [`Series per variant — ${seriesMix.join('; ')}`, 'Posting day/time and the news cycle differ between posts.', 'Platform distribution changes over time; small samples swing easily.'] };
+    byPlatform[platform] = { metric, arms: arms.map(({ values, ...rest }) => rest), leftOut, excluded: sides.excluded, interval, pBetter, description, verdict, confounders: [`Series per variant — ${seriesMix.join('; ')}`, 'Posting day/time and the news cycle differ between posts.', 'Platform distribution changes over time; small samples swing easily.'] };
   }
   return byPlatform;
 }
 
-export function analyzeExperiment(db, experimentId) {
-  const exp = db.get('SELECT * FROM experiments WHERE id = ?', experimentId);
-  if (!exp) throw notFound('Experiment');
+/** What the numbers change with: a reading added or taken away, a post published or changed. */
+export const dataMark = (db) => Object.values(db.get(`SELECT (SELECT COALESCE(MAX(id), 0) FROM metric_observations) AS top, (SELECT COUNT(*) FROM metric_observations) AS readings,
+  (SELECT COUNT(*) FROM posts WHERE state = 'published') AS published, (SELECT MAX(updated_at) FROM posts) AS changed`)).join(':');
+
+/** An experiment's result worked out from today's numbers; nothing is written. `cache` shares the post lists between calls. */
+function experimentResult(db, exp, cache = new Map()) {
   const variants = parseJson(exp.variants_json, []);
   // A detected experiment (src/learning/experiments-live.js) reads each published video's own variant (who spoke,
   // problem-fix or news); any other, the variant its script was given.
   const detected = isDetected(exp);
   // A question he asked his own videos (own-questions.js): its sides and its number are read per video and per platform.
   const own = questionOf(exp.variable);
-  const all = publishedPosts(db, exp.compare_at_hours);
+  const all = cache.get(exp.compare_at_hours) ?? publishedPosts(db, exp.compare_at_hours);
+  cache.set(exp.compare_at_hours, all);
   const posts = own
     ? sidesOf(all, own.key, { timeZone: loadSettings(db).settings.publishing.timezone, variants }).posts
     : all
       .map((p) => {
         if (!detected) return p;
         const variant = detectedVariant(exp, p);
-        return { ...p, experiment: variant ? { id: experimentId, variable: exp.variable, variant } : null };
+        return { ...p, experiment: variant ? { id: exp.id, variable: exp.variable, variant } : null };
       })
-      .filter((p) => p.experiment?.id === experimentId);
-  const byPlatform = compareSides(posts, { variants, need: minPerArm(exp), atHours: exp.compare_at_hours, metricOn: own ? (on) => metricFor(own, on, variants) : () => exp.primary_metric, nameOf: own ? sideName : undefined });
-  const result = { analyzedAt: nowIso(), metric: exp.primary_metric, atHours: exp.compare_at_hours, platforms: byPlatform, postsConsidered: posts.length };
-  db.run("UPDATE experiments SET result_json = ?, status = CASE WHEN status = 'planned' AND ? > 0 THEN 'running' ELSE status END, updated_at = ? WHERE id = ?", JSON.stringify(result), posts.length, nowIso(), experimentId);
+      .filter((p) => p.experiment?.id === exp.id);
+  const byPlatform = compareSides(posts, { variants, need: minPerArm(exp), atHours: exp.compare_at_hours, metricOn: own ? (on) => metricFor(own, on, variants) : () => exp.primary_metric, nameOf: own ? sideName : (v) => VARIANT_LABELS[v] ?? v });
+  return { analyzedAt: nowIso(), metric: exp.primary_metric, atHours: exp.compare_at_hours, platforms: byPlatform, postsConsidered: posts.length, method: CLAIM_METHOD, mark: dataMark(db) };
+}
+
+export function analyzeExperiment(db, experimentId) {
+  const exp = db.get('SELECT * FROM experiments WHERE id = ?', experimentId);
+  if (!exp) throw notFound('Experiment');
+  const result = experimentResult(db, exp);
+  db.run("UPDATE experiments SET result_json = ?, status = CASE WHEN status = 'planned' AND ? > 0 THEN 'running' ELSE status END, updated_at = ? WHERE id = ?", JSON.stringify(result), result.postsConsidered, nowIso(), experimentId);
   return result;
 }
 
-/** A stored result as it is told: an older version named a leader of three sides by the order they were written in. The row stays as it is. */
-export function storedResult(row) {
-  const result = parseJson(row.result_json, null);
-  if (!result) return null;
-  const told = Object.entries(result.platforms ?? {}).map(([platform, p]) => [platform, p.arms?.length > 2 ? { ...p, interval: null, pBetter: null, verdict: manySides(p.arms.length) } : p]);
-  return { ...result, platforms: Object.fromEntries(told) };
+/**
+ * A stored result as it may be told: kept while the method and the numbers are the same, else worked out again (an older
+ * method named leaders this one would not). The row stays as it is; an experiment never read stays without a result.
+ */
+export function currentResult(db, row, cache = new Map()) {
+  const stored = parseJson(row.result_json, null);
+  if (!stored) return null;
+  if (!cache.has('mark')) cache.set('mark', dataMark(db));
+  if (stored.method === CLAIM_METHOD && stored.mark === cache.get('mark')) return stored;
+  try {
+    return experimentResult(db, row, cache);
+  } catch (err) {
+    console.warn(`[results] experiment ${row.id} could not be worked out again: ${err.message}`);
+    return null;
+  }
 }
 
 export function createExperiment(db, input) {
   const { name, hypothesis, variable, variants: written, primary_metric: metric, compare_at_hours: at = 72, min_posts_per_arm: asked = 4 } = input ?? {};
-  // At least two videos a side: one video has no spread, so nothing can be said from it (bayes.js).
+  // At least two videos a side: one video has no spread. What is said needs 8 a side in any case (core/claim.js).
   const min = Math.max(2, Math.round(Number(asked) || 4));
   if (!name || !hypothesis || !variable) throw invalid('An experiment needs a name, a hypothesis written in advance and one variable');
   const variants = Array.isArray(written) ? written.map((v) => String(v).trim().slice(0, 40)) : [];
@@ -280,6 +239,7 @@ export function dashboardSummary(db, settings) {
   }));
 
   const attempts = db.get("SELECT COUNT(*) AS total, SUM(CASE WHEN outcome IN ('published', 'uploaded_private', 'scheduled_remote') THEN 1 ELSE 0 END) AS ok, SUM(CASE WHEN outcome = 'failed' THEN 1 ELSE 0 END) AS failed FROM publish_attempts WHERE started_at >= ?", new Date(Date.now() - 30 * 86400_000).toISOString());
+  const cache = new Map();
   return {
     generatedAt: nowIso(),
     note: 'Metrics are compared only within a platform at ~72 h after publishing. YouTube, Instagram and Facebook define "views" differently and are never summed.',
@@ -299,7 +259,7 @@ export function dashboardSummary(db, settings) {
     // Only Instagram reports a skip rate; the opening fewest people skip comes first.
     byOpening: groupMedians(withData.filter((p) => p.opening), 'opening', 'skip_rate').reverse(),
     ranks,
-    experiments: db.all('SELECT * FROM experiments ORDER BY created_at DESC LIMIT 20').map((e) => ({ ...e, variants: parseJson(e.variants_json, []), result: storedResult(e) })),
+    experiments: db.all('SELECT * FROM experiments ORDER BY created_at DESC LIMIT 20').map((e) => ({ ...e, variants: parseJson(e.variants_json, []), result: currentResult(db, e, cache) })),
     // `idea`: a video idea was made from this question before, so no screen offers to make a second one.
     audienceQuestions: db.all(`SELECT id, platform, author, text, published_at,
         EXISTS(SELECT 1 FROM topics t WHERE t.origin = 'audience_question' AND CASE WHEN json_valid(t.demand_json) THEN json_extract(t.demand_json, '$.commentId') END = comments.id) AS idea
@@ -323,10 +283,46 @@ function seriesOf(group) {
   return { platform: platformName(platform), series: named ? series : 'videos with no series', named };
 }
 
-function watchedLine({ group, n, median: share }, how) {
-  const { platform, series } = seriesOf(group);
-  return `On ${platform}, people watched ${how} of ${series}: ${Math.round(share) || 'less than 1'}% of the video on average, ${n} posts, after 3 days.`;
+/** Per platform: the series whose typical video is watched longest, only when it is clearly ahead of the next one. */
+function watchedClaims(posts) {
+  // A share of 0 is a platform that has not counted yet: no reading is not zero.
+  const watched = comparable(posts.filter((p) => p.calc.avg_view_pct > 0), 'avg_view_pct');
+  return PLATFORMS.flatMap((platform) => {
+    const groups = [...Map.groupBy(watched.filter((p) => p.platform === platform), (p) => p.series ?? '—')]
+      .map(([series, list]) => ({ group: `${platform} · ${series}`, values: list.map((p) => p.calc.avg_view_pct) }))
+      .filter((g) => g.values.length >= CLAIM_PER_SIDE)
+      .sort((a, b) => median(b.values) - median(a.values));
+    if (groups.length < 2) return [];
+    const [best, next] = groups;
+    const found = claim(next.values, best.values);
+    return found.leader === 1 ? [{ best, next }] : [];
+  });
 }
+
+const share = (values) => Math.round(median(values)) || 'less than 1';
+function watchedLine({ best, next }) {
+  const [a, b] = [seriesOf(best.group), seriesOf(next.group)];
+  return `On ${a.platform}, people watched more of ${a.series} than of ${b.series}: typical video ${share(best.values)}% against ${share(next.values)}% (${best.values.length} and ${next.values.length} videos), after 3 days.`;
+}
+
+const TOO_EARLY_SERIES = `Too early to tell which series holds people better. It takes ${CLAIM_PER_SIDE} videos in each of two series on one platform, and a clear difference between them.`;
+
+// What a report saved before this rule claimed: from three posts a side, or "likely better" from four or five.
+const OLD_CLAIMS = [/^- (Experiment|Your test) "/, /people watched the (most|least) of/, /^\d\. Make one more .* video next week and look again/];
+const OLD_NOTE = '- This is an older report: what it said was better is left out, because the app now asks for more proof.';
+
+/** A saved weekly report as it may be read today. The stored row is not changed. */
+export function shownReport(row) {
+  if (row.kind !== 'weekly' || parseJson(row.data_json, {})?.method === CLAIM_METHOD) return row;
+  const lines = String(row.body_md).split('\n');
+  const kept = lines.filter((line) => !OLD_CLAIMS.some((claimed) => claimed.test(line)));
+  if (kept.length === lines.length) return row;
+  const at = kept.indexOf('## What appears to be working') + 1;
+  return { ...row, body_md: kept.toSpliced(at || kept.length, 0, OLD_NOTE).join('\n') };
+}
+
+/** The saved recommendations, without the ones an older weekly report made from too little. */
+export const shownRecommendations = (rows) => rows.filter((r) => !(r.kind === 'weekly' && /^Make one more .* and look again/.test(r.body) && parseJson(r.evidence_json, {})?.method !== CLAIM_METHOD));
 
 export function weeklyReport(db, settings, now = new Date()) {
   const tz = settings.publishing.timezone;
@@ -339,9 +335,7 @@ export function weeklyReport(db, settings, now = new Date()) {
   const failedJobs = db.all("SELECT type, last_error FROM jobs WHERE status = 'failed' AND updated_at >= ? ORDER BY updated_at DESC LIMIT 10", new Date(now.getTime() - 7 * 86400_000).toISOString());
   const accounts = db.all('SELECT platform, status, last_error FROM accounts');
   const nextWeek = db.all("SELECT date, title, series, pillar, experiment_json FROM calendar_slots WHERE date BETWEEN ? AND ? ORDER BY date", addDaysToDateStr(end, 1), addDaysToDateStr(end, 7));
-  // A share of 0 is a platform that has not counted yet: no reading is not zero.
-  const watched = summary.posts.filter((p) => p.calc.avg_view_pct > 0);
-  const bigSeries = groupMedians(watched, 'series', 'avg_view_pct').filter((g) => g.n >= 3);
+  const clear = watchedClaims(summary.posts);
 
   const working = [];
   const improve = [];
@@ -349,15 +343,14 @@ export function weeklyReport(db, settings, now = new Date()) {
   let strength = 'insufficient';
   if (!withData.length) {
     working.push('No video posted this week has numbers from after 3 days yet, so this report cannot say what worked. It only covers what was made and what went wrong.');
-  } else if (bigSeries.length >= 2) {
+  } else if (clear.length) {
     strength = 'weak';
-    working.push(watchedLine(bigSeries[0], 'the most'));
-    improve.push(watchedLine(bigSeries.at(-1), 'the least'));
-    const best = seriesOf(bigSeries[0].group);
-    if (best.named) actions.push(`Make one more ${best.series} video next week and look again: ${bigSeries[0].n} posts are a hint, not a rule.`);
+    working.push(...clear.map(watchedLine));
+    const best = seriesOf(clear[0].best.group);
+    if (best.named) actions.push(`Make one more ${best.series} video next week and look again: one clear difference is a hint, not a rule.`);
   } else {
     const counted = withData.length === 1 ? '1 post has' : `${withData.length} posts have`;
-    working.push(`${counted} numbers so far. That is not enough to compare: two kinds need at least 3 posts each with watch time.`);
+    working.push(`${counted} numbers so far.`, TOO_EARLY_SERIES);
   }
   for (const e of summary.experiments.filter((x) => x.result)) {
     for (const [pl, r] of Object.entries(e.result.platforms ?? {})) working.push(`Your test "${e.name}" on ${platformName(pl)}: ${r.verdict.text}`);
@@ -388,9 +381,9 @@ export function weeklyReport(db, settings, now = new Date()) {
       : ['- No account is connected. Videos can only be saved to this computer.']),
   ];
   const id = newId('rep');
-  db.run('INSERT INTO reports (id, kind, period_start, period_end, body_md, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, 'weekly', start, end, lines.join('\n'), JSON.stringify({ strength, posts: weekPosts.length, withData: withData.length }), nowIso());
+  db.run('INSERT INTO reports (id, kind, period_start, period_end, body_md, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, 'weekly', start, end, lines.join('\n'), JSON.stringify({ strength, posts: weekPosts.length, withData: withData.length, method: CLAIM_METHOD }), nowIso());
   for (const a of actions.slice(0, 3)) {
-    db.run('INSERT INTO recommendations (id, kind, title, body, evidence_json, strength, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', newId('rec'), 'weekly', a.slice(0, 120), a, JSON.stringify({ reportId: id }), strength, nowIso());
+    db.run('INSERT INTO recommendations (id, kind, title, body, evidence_json, strength, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', newId('rec'), 'weekly', a.slice(0, 120), a, JSON.stringify({ reportId: id, method: CLAIM_METHOD }), strength, nowIso());
   }
   return { id, start, end, body: lines.join('\n') };
 }

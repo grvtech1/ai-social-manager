@@ -18,13 +18,14 @@ import { renderContent } from '../src/media/render.js';
 import { generateImage } from '../src/media/imagegen.js';
 import { newId, nowIso } from '../src/core/util.js';
 
+let posted = 0;
 async function publishedPost(db, settings, ideaId, { views, pct, shares, platform = 'youtube' }) {
   const idea = getIdea(ideaId);
   const item = createContentItem(db, { title: idea.title, series: idea.series, pillar: idea.pillar });
   const v = addVersion(db, item.id, packageFromIdea(idea, settings), { createdBy: 'template' });
   await fakeRenderAndQc(db, item.id, v.id);
   await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'], minutesSpent: 20 });
-  const post = recordManualPost(db, item.id, { platform, url: `https://www.youtube.com/shorts/${ideaId.replace(/[^a-z]/g, '').slice(0, 8)}abc` });
+  const post = recordManualPost(db, item.id, { platform, url: `https://www.youtube.com/shorts/${ideaId.replace(/[^a-z]/g, '').slice(0, 8)}${String(posted += 1).padStart(3, '0')}` });
   db.run('UPDATE posts SET published_at = ? WHERE id = ?', new Date(Date.now() - 4 * 86_400_000).toISOString(), post.id);
   for (const [metric, value] of [['views', views], ['averageViewPercentage', pct], ['shares', shares]]) {
     db.run("INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, ?, ?, ?, ?, 72, '72h', 'test')", post.id, platform, metric, value, nowIso());
@@ -36,18 +37,18 @@ test('learning loop: series weights need enough posts, are shrunk and capped, an
   const db = freshDb();
   const settings = settingsFor(db, { analytics: { minPostsForComparison: 3 } });
   seedIdeaTopics(db, settings);
-  const strong = ['token-basics', 'context-window', 'rag-explained', 'agents-explained']; // ai-in-30
-  const weak = ['prompt-clear-format', 'few-shot-examples', 'email-three-tones']; // prompt-before-after
+  const strong = ['token-basics', 'context-window', 'retrieval-practice', 'rag-explained', 'agents-explained', 'temperature-explained', 'next-token', 'counter-arguments']; // ai-in-30
+  const weak = ['prompt-clear-format', 'few-shot-examples', 'email-three-tones', 'image-prompt-structure', 'translate-meaning', 'resume-job-match', 'prompt-clear-format', 'few-shot-examples']; // prompt-before-after
   for (const [i, id] of strong.entries()) await publishedPost(db, settings, id, { views: 2000 + i, pct: 80 + i, shares: 30 });
   for (const [i, id] of weak.entries()) await publishedPost(db, settings, id, { views: 900 + i, pct: 40 + i, shares: 2 });
 
   const st = computeLearning(db, settings);
-  assert.equal(st.scoredPosts, 7);
+  assert.equal(st.scoredPosts, 16);
   const w = st.seriesWeights;
   assert.ok(w['ai-in-30'] > 1 && w['ai-in-30'] <= 1.5, `strong weight ${w['ai-in-30']}`);
   assert.ok(w['prompt-before-after'] < 1 && w['prompt-before-after'] >= 0.6, `weak weight ${w['prompt-before-after']}`);
 
-  const few = computeLearning(db, settingsFor(db, { analytics: { minPostsForComparison: 5 } }));
+  const few = computeLearning(db, settingsFor(db, { analytics: { minPostsForComparison: 9 } }));
   assert.deepEqual(few.seriesWeights, {}, 'below the minimum, nothing moves');
 
   settingsFor(db, { analytics: { minPostsForComparison: 3 } });
@@ -64,7 +65,7 @@ test('learning loop: series weights need enough posts, are shrunk and capped, an
   assert.match(notes, /series weight/);
 
   const eff = efficiency(db);
-  assert.equal(eff.approvedVideos, 7);
+  assert.equal(eff.approvedVideos, 16);
   assert.equal(eff.avgMinutesPerVideo, 20);
 });
 

@@ -39,7 +39,7 @@ export function registerHooks(router, ctx) {
       return {
         versionId: version.id,
         text: h.text,
-        angle: h.angle ?? null,
+        angle: h.angleDropped ? null : h.angle ?? null,
         wordCount: n,
         estimatedSeconds: secs,
         overTime: secs > HOOK_WARN_SECONDS,

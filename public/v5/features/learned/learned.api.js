@@ -39,7 +39,7 @@ export async function loadRules(api) {
   if (!Array.isArray(data?.rules)) throw unreadable();
   return rulesModel(data);
 }
-export const turnRuleOn = (api, key) => api('POST', `/api/learning/rules/${encodeURIComponent(key)}/confirm`);
+export const turnRuleOn = (api, key, seen) => api('POST', `/api/learning/rules/${encodeURIComponent(key)}/confirm`, seen ? { seen } : {});
 export const turnRuleOff = (api, key) => api('POST', `/api/learning/rules/${encodeURIComponent(key)}/undo`);
 export const seedRules = (api) => api('POST', '/api/learning/seed');
 

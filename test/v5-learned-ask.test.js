@@ -22,7 +22,7 @@ test('an answer names both sides with their number and count, and says how sure 
   assert.equal(q.label, 'Shorter or longer?');
   assert.deepEqual(q.platforms[0].sides.map((s) => [s.label, s.value, s.videos, s.leads]), [['Under 35 s', '410', '12 videos', true], ['35 s or longer', '330', '9 videos', false]]);
   assert.deepEqual(q.platforms[0].sides.map((s) => s.seconds), ['watched 14 s on average', 'watched 22 s on average']);
-  assert.equal(q.platforms[0].measure, 'Views of the middle video, 3 days after posting');
+  assert.equal(q.platforms[0].measure, 'Views of the typical video, 3 days after posting');
   assert.equal(q.platforms[0].sure, 'Under 35 s is ahead so far. An early answer: it can change as you post more.', 'the platform stands above, once');
   const page = String(askView([q], 'length'));
   assert.equal(page.match(/Longer videos always lose a larger share, so this counts views\./g).length, 1);
@@ -53,11 +53,11 @@ test('nothing pressed shows the questions alone; a watched one offers Stop watch
 test('a kept question stands among the things being tried, in its own words, with Stop watching', () => {
   const row = {
     id: 'exp1', variable: 'own_length', hypothesis: 'Shorter or longer?', status: 'running', variants: ['under:35', 'from:35'], primary_metric: 'avg_view_pct', compare_at_hours: 72, min_posts_per_arm: 5,
-    result: { platforms: { youtube: { arms: [{ variant: 'under:35', n: 3 }, { variant: 'from:35', n: 8 }], verdict: { label: 'insufficient' } } } },
+    result: { platforms: { youtube: { arms: [{ variant: 'under:35', n: 6 }, { variant: 'from:35', n: 8 }], verdict: { label: 'insufficient' } } } },
   };
   const [t] = triesModel([row], []);
   assert.equal(t.question, 'Shorter or longer?');
-  assert.equal(t.platforms[0].counted, 'Counted on YouTube. Under 35 s: 3, 35 s or longer: 8.');
+  assert.equal(t.platforms[0].counted, 'Counted on YouTube. Under 35 s: 6, 35 s or longer: 8.');
   assert.equal(t.platforms[0].state, '2 more videos are needed on the side with fewer.');
   assert.equal(t.measure, 'Compared by: views, 72 hours after posting.');
   assert.equal(triesModel([{ ...row, variable: 'own_opening', primary_metric: 'skip_rate' }], [])[0].measure, 'Compared by who left at once, 72 hours after posting.');

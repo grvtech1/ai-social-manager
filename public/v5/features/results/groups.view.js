@@ -45,18 +45,14 @@ function dimensionView({ id, groups }, metric, series) {
     ${id === 'opening' ? html`<a class="rg-why" href="#/learned">${GROUPS.why}</a>` : ''}</div>`;
 }
 
-/** The closed line's answer: the best group of the first way of grouping that has two groups to set side by side. */
+/** The closed line's answer: the first way of grouping in which one group may be called the best. */
 export function groupsAnswer(posts, pick, series = {}) {
   const m = groupsModel(posts, pick.platform, pick.metric);
-  const lower = METRICS[m.metric].lower;
-  for (const { id, groups } of m.dimensions) {
-    const [first, second] = groups.filter(g => g.key !== null && g.usual !== null).toSorted((a, b) => (lower ? a.usual - b.usual : b.usual - a.usual));
-    if (!second || first.usual === second.usual) continue;
-    const name = groupName(id, first.key, series);
-    if (id === 'length') return fmt(GROUPS.best, { name: name.toLowerCase() });
-    return fmt(id === 'opening' ? GROUPS.bestOpening : GROUPS.bestNamed, { name });
-  }
-  return GROUPS.noBest;
+  const found = m.dimensions.find(d => d.best !== null);
+  if (!found) return GROUPS.noBest;
+  const name = groupName(found.id, found.best, series);
+  if (found.id === 'length') return fmt(GROUPS.best, { name: name.toLowerCase() });
+  return fmt(found.id === 'opening' ? GROUPS.bestOpening : GROUPS.bestNamed, { name });
 }
 
 export function groupsBody(posts, pick, series = {}) {

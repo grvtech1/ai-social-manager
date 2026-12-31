@@ -34,7 +34,7 @@ function changeText(rule) {
 function item(rule, now) {
   const changed = rule.status === 'confirmed' || rule.status === 'refuted';
   return {
-    key: rule.key, status: rule.status,
+    key: rule.key, status: rule.status, rev: rule.rev,
     text: own(T.text, rule.key) ?? rule.text,
     changes: Boolean(rule.change),
     from: source(rule),

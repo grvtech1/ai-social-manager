@@ -6,6 +6,7 @@ import { freshDb, settingsFor } from './helpers.js';
 import { createRouter, fail } from '../src/web/http.js';
 import { registerGrowth } from '../src/web/api-growth.js';
 import { registerLearning } from '../src/web/api-learning.js';
+import { registerIdeas } from '../src/web/api-ideas.js';
 import { newId } from '../src/core/util.js';
 
 export const HOUR = 3_600_000;
@@ -78,6 +79,7 @@ export function appFor(name = 'results') {
   const ctx = { db, secrets: { has: () => false }, getSettings: () => settingsFor(db), port: 0 };
   registerGrowth(router, ctx);
   registerLearning(router, ctx);
+  registerIdeas(router, ctx);
   const get = async (url) => {
     const reply = await call(router, 'GET', url);
     assert.equal(reply.status, 200, JSON.stringify(reply.body));

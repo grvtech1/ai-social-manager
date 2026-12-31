@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import { settingsFor } from './helpers.js';
 import { addReadings, addVideo, ago, appFor, at, face, liveOf, pkg, statements, voice } from './results-helpers.js';
 import { dashboardSummary, publishedPosts, weeklyReport } from '../src/analytics/learning.js';
-import { videoValues } from '../src/analytics/bayes.js';
 import { outcomeRow } from '../public/v5/features/results/results.model.js';
 import { nextStep } from '../public/v5/features/results/next.model.js';
 import { groupsModel } from '../public/v5/features/results/groups.model.js';
@@ -212,7 +211,7 @@ test('R6: the views must be read within six hours of the rate; the rate is shown
   const platform = await presenter(app);
   assert.deepEqual(armsN(platform), [1, 1], 'exactly six hours counts, a little more does not');
   assert.equal(platform.excluded.exposure, 2);
-  assert.deepEqual(videoValues([shown], 'skip_rate', (p) => p.calc.skip_rate).map((x) => x.value), [30], 'the percentage as reported');
+  assert.equal(platform.arms.find((arm) => arm.variant === 'chehra').median, 30, 'the percentage as reported');
 });
 
 test('the screens say what was left out and why', async () => {

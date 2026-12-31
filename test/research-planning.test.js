@@ -7,7 +7,7 @@ import { seedIdeaTopics } from '../src/research/ideas.js';
 import { generateCalendar, pillarSequence } from '../src/planning/calendar.js';
 import { captionLimits, cueFitter, pointCues, timeWords, toSrt, buildAss } from '../src/media/captions.js';
 import { layoutFrame } from '../src/media/slides.js';
-import { bootstrapMedianDiff } from '../src/analytics/learning.js';
+import { claim } from '../public/v5/core/claim.js';
 import { importMetricsCsv } from '../src/analytics/collect.js';
 import { seedMetricDefinitions } from '../src/analytics/metrics.js';
 import { classifyComment } from '../src/community/comments.js';
@@ -73,11 +73,11 @@ test('captions stay inside their lines, timings add up, files are well-formed', 
   assert.ok(!buildAss([{ start: 0, end: 1, text: 'a {\\b1} b' }], { settings, frame }).ass.includes('{\\b1}'), 'ASS override tags from text are neutralised');
 });
 
-test('analytics: bootstrap intervals, validated CSV import, comment triage', () => {
-  const ci = bootstrapMedianDiff([40, 42, 41, 39], [55, 57, 56, 54]);
-  assert.ok(ci.low > 0, 'clear difference detected');
-  const noisy = bootstrapMedianDiff([40, 60, 20, 50], [45, 30, 65, 35]);
-  assert.ok(noisy.low < 0 && noisy.high > 0, 'noise is not called a winner');
+test('analytics: a leader only when clear, validated CSV import, comment triage', () => {
+  const clear = claim([40, 42, 41, 39, 40, 41, 42, 43], [55, 57, 56, 54, 55, 58, 53, 56]);
+  assert.ok(clear.interval.low > 0 && clear.leader === 1, 'clear difference detected');
+  const noisy = claim([40, 60, 20, 50, 35, 55, 25, 45], [45, 30, 65, 35, 50, 25, 55, 40]);
+  assert.ok(noisy.leader === null && noisy.interval.low < 0 && noisy.interval.high > 0, 'noise is not called a winner');
   const db = freshDb();
   seedMetricDefinitions(db);
   const r = importMetricsCsv(db, 'platform,post,metric,value,as_of\nyoutube,nope,views,10,2026-10-01\ninstagram,x,made_up_metric,5,2026-10-01');

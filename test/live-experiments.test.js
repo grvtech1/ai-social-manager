@@ -57,13 +57,13 @@ test('his face vs an AI voice is read from each video; a clear lead suggests its
   const db = freshDb('live-exp-presenter');
   try {
     const settings = settingsFor(db, {});
-    for (const skip of [50, 52, 48, 51, 49]) await video(db, settings, { mode: 'camera', tts: 'upload', skip });
-    for (const skip of [76, 78, 74, 77, 75]) await video(db, settings, { mode: 'none', tts: 'indicf5-clone', skip });
+    for (const skip of [50, 52, 48, 51, 49, 50, 53, 47]) await video(db, settings, { mode: 'camera', tts: 'upload', skip });
+    for (const skip of [76, 78, 74, 77, 75, 76, 79, 73]) await video(db, settings, { mode: 'none', tts: 'indicf5-clone', skip });
     await video(db, settings, { mode: 'none', tts: 'upload', skip: 60 }); // his recorded voice, no face: not in this one
     const exp = live(db, 'presenter');
     const result = analyzeExperiment(db, exp.id);
     const ig = result.platforms.instagram;
-    assert.deepEqual(ig.arms.map((a) => [a.variant, a.n]), [['chehra', 5], ['ai_awaaz', 5]]);
+    assert.deepEqual(ig.arms.map((a) => [a.variant, a.n]), [['chehra', 8], ['ai_awaaz', 8]]);
     assert.equal(ig.verdict.label, 'directional');
     assert.equal(suggestFromResult(db, exp, result), 'presenter.face_more');
     assert.equal(suggestFromResult(db, exp, result), null, 'suggested once');
@@ -74,8 +74,8 @@ test('his face vs an AI voice is read from each video; a clear lead suggests its
     assert.equal(confirmRule(db, 'presenter.face_more', { by: 'owner' }).status, 'confirmed');
     db.run("UPDATE learned_rules SET status = 'candidate' WHERE key = 'presenter.face_more'");
     const words = liveSummary(db, db.get('SELECT * FROM experiments WHERE id = ?', exp.id), result);
-    assert.match(words.lines[0], /^Instagram: Your face 5 videos \(swipe in the first 3 s 50%\) · AI voice 5 videos \(swipe in the first 3 s 76%\)$/);
-    assert.match(words.verdict, /"Your face" looks better \(\d+% confidence\)/);
+    assert.match(words.lines[0], /^Instagram: Your face 8 videos \(swipe in the first 3 s 50%\) · AI voice 8 videos \(swipe in the first 3 s 76%\)$/);
+    assert.match(words.verdict, /^Instagram: "Your face" did better on skips .*typical video 50% against 76% \(8 and 8 videos\)/);
     assert.equal(words.next, null, 'read from the videos: nothing to hand out');
     const short = { ...result, platforms: { instagram: { ...result.platforms.instagram, leftOut: 2 } } };
     assert.match(liveSummary(db, { ...exp, compare_at_hours: 48 }, short).lines[0], / · 2 not counted: no number from about 48 hours after posting$/);
@@ -94,7 +94,7 @@ test('too few videos: it says so and suggests nothing', async () => {
     const result = analyzeExperiment(db, exp.id);
     assert.equal(result.platforms.instagram.verdict.label, 'insufficient');
     assert.equal(suggestFromResult(db, exp, result), null);
-    assert.match(liveSummary(db, exp, result).verdict, /Not enough data yet: at least 5 videos per side/);
+    assert.match(liveSummary(db, exp, result).verdict, /^Too early to tell: it takes 8 different videos on each side/);
   } finally {
     db.close();
   }
@@ -181,8 +181,8 @@ test('the daily experiments job makes the experiments and suggests a winner\'s r
   const db = freshDb('live-exp-job');
   try {
     const settings = settingsFor(db, {});
-    for (const skip of [50, 52, 48, 51, 49]) await video(db, settings, { mode: 'camera', tts: 'upload', skip });
-    for (const skip of [76, 78, 74, 77, 75]) await video(db, settings, { mode: 'none', tts: 'indicf5-clone', skip });
+    for (const skip of [50, 52, 48, 51, 49, 50, 53, 47]) await video(db, settings, { mode: 'camera', tts: 'upload', skip });
+    for (const skip of [76, 78, 74, 77, 75, 76, 79, 73]) await video(db, settings, { mode: 'none', tts: 'indicf5-clone', skip });
     const handlers = createHandlers({ db, secrets: { has: () => false, async get() { return null; } }, getSettings: () => settings });
     const r = handlers['experiments.analyze']();
     assert.ok(r.analyzed >= 3);

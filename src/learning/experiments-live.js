@@ -7,30 +7,31 @@
 //   - 'assigned': each new AI-drafted script joins with the variant that has fewer videos so far, and the script
 //     writer is told it (src/scripting/generate.js): the first line — what the viewer gains, or the most surprising
 //     true fact.
-// learning.js analyzeExperiment reads both. A variant likely better (95%, bayes.js) suggests its rule, which does
-// nothing until he confirms it (src/learning/rules.js); once one of an experiment's rules is confirmed, it stops
+// learning.js analyzeExperiment reads both. A variant that did clearly better (core/claim.js) suggests its rule, which
+// does nothing until he confirms it (src/learning/rules.js); once one of an experiment's rules is confirmed, it stops
 // handing out variants.
 import { excludedLines } from '../analytics/evidence.js';
+import { CLAIM_METHOD, CLAIM_PER_SIDE } from '../../public/v5/core/claim.js';
 import { speakerOf } from '../analytics/why-views.js';
 import { newId, nowIso } from '../core/util.js';
-import { anyConfirmed, suggestFromExperiment, withdrawSuggestions } from './rules.js';
+import { anyConfirmed, ruleRow, suggestFromExperiment, withdrawSuggestions } from './rules.js';
 import { topicTypeOf } from './topic-type.js';
 
 export const LIVE = Object.freeze({
   presenter: {
-    name: 'Chehra vs AI awaaz', source: 'detected', variants: ['chehra', 'ai_awaaz'], metric: 'skip_rate', atHours: 24, minPerArm: 5, // hinglish-ok: DB identifier key — changing orphans existing experiment rows
+    name: 'Chehra vs AI awaaz', source: 'detected', variants: ['chehra', 'ai_awaaz'], metric: 'skip_rate', atHours: 24, minPerArm: CLAIM_PER_SIDE, // hinglish-ok: DB identifier key — changing orphans existing experiment rows
     hypothesis: 'Your face holds more people in the first 3 s than AI voice alone (lower swipe rate).',
     detect: (p) => ({ face: 'chehra', ai: 'ai_awaaz' })[speakerOf({ presenter: { mode: p.presenterMode } }, { tts_provider: p.ttsProvider })] ?? null,
     rules: { chehra: 'presenter.face_more', ai_awaaz: 'presenter.ai_more' },
   },
   topic_type: {
-    name: 'Problem → fix vs news', source: 'detected', variants: ['problem_fix', 'news'], metric: 'views', atHours: 72, minPerArm: 5,
+    name: 'Problem → fix vs news', source: 'detected', variants: ['problem_fix', 'news'], metric: 'views', atHours: 72, minPerArm: CLAIM_PER_SIDE,
     hypothesis: '"Problem → fix" videos (what people search for) outperform news on views.',
     detect: (p) => { const type = topicTypeOf(p); return type === 'concept' ? null : type; }, // a concept episode is on neither side
     rules: { problem_fix: 'topic.problem_fix', news: 'topic.news' },
   },
   hook_style: {
-    name: 'Hook: aapka fayda vs hairani', source: 'assigned', variants: ['fayda', 'hairani'], metric: 'skip_rate', atHours: 24, minPerArm: 5, // hinglish-ok: DB identifier key — changing orphans existing experiment rows
+    name: 'Hook: aapka fayda vs hairani', source: 'assigned', variants: ['fayda', 'hairani'], metric: 'skip_rate', atHours: 24, minPerArm: CLAIM_PER_SIDE, // hinglish-ok: DB identifier key — changing orphans existing experiment rows
     hypothesis: 'Opening with what the viewer gains keeps more people than opening with a surprising fact.',
     instruction: {
       fayda: 'The first line says what the viewer gains or saves, in 8 words or fewer; names of companies or models come only after it.',
@@ -47,7 +48,7 @@ const METRIC_LABELS = { skip_rate: 'swipe in the first 3 s', views: 'views' };
 export const liveSpec = (exp) => (LIVE[exp?.variable]?.name === exp?.name ? LIVE[exp.variable] : null);
 
 /** Videos each side needs before a verdict: a live experiment saved with an older, lower limit follows the spec of today. */
-export const minPerArm = (exp) => Math.max(exp.min_posts_per_arm, liveSpec(exp)?.minPerArm ?? 0);
+export const minPerArm = (exp) => Math.max(exp.min_posts_per_arm, liveSpec(exp)?.minPerArm ?? 0, CLAIM_PER_SIDE);
 
 /** The live experiments, made once each (found again by variable and name; one he stopped stays stopped): rows. */
 export function ensureLiveExperiments(db) {
@@ -107,21 +108,28 @@ const leaderOf = (platform) => (platform.verdict?.label === 'directional' && pla
   ? (platform.pBetter >= 0.5 ? platform.arms[1].variant : platform.arms[0].variant)
   : null);
 
-/**
- * After an analysis: a variant likely better on a platform, and not the other way on another, suggests its rule (once;
- * nothing changes until he confirms it). A suggestion this experiment made and no longer supports is withdrawn.
- * Returns the rule key suggested now, or null.
- */
-export function suggestFromResult(db, exp, result) {
+/** The rule a result suggests now, { key, evidence, why }, or null: one variant ahead, and none the other way. */
+export function suggestionOf(exp, result) {
   const spec = liveSpec(exp);
   if (!spec) return null;
   const leaders = [...new Set(Object.values(result.platforms ?? {}).map(leaderOf).filter(Boolean))];
   const winner = leaders.length === 1 ? leaders[0] : null;
   const key = spec.rules[winner] ?? null;
-  withdrawSuggestions(db, Object.values(spec.rules).filter((k) => k !== key), exp.id);
   if (!key) return null;
-  const evidence = Object.entries(result.platforms).filter(([, p]) => leaderOf(p) === winner).map(([platform, p]) => ({ experiment: exp.id, platform, pBetter: p.pBetter, arms: p.arms }));
-  return suggestFromExperiment(db, key, { evidence, why: `experiment "${exp.name}": ${VARIANT_LABELS[winner] ?? winner} likely better on ${METRIC_LABELS[spec.metric] ?? spec.metric}` }) ? key : null;
+  const evidence = Object.entries(result.platforms).filter(([, p]) => leaderOf(p) === winner).map(([platform, p]) => ({ experiment: exp.id, platform, pBetter: p.pBetter, arms: p.arms, method: CLAIM_METHOD }));
+  return { key, evidence, why: `experiment "${exp.name}": ${VARIANT_LABELS[winner] ?? winner} did better on ${METRIC_LABELS[spec.metric] ?? spec.metric}` };
+}
+
+/**
+ * After an analysis: the rule it suggests (once; nothing changes until he confirms it), and a suggestion this experiment
+ * made and no longer supports is withdrawn. Returns the rule key suggested now, or null.
+ */
+export function suggestFromResult(db, exp, result) {
+  const spec = liveSpec(exp);
+  if (!spec) return null;
+  const found = suggestionOf(exp, result);
+  withdrawSuggestions(db, Object.values(spec.rules).filter((k) => k !== found?.key), exp.id);
+  return found && suggestFromExperiment(db, found.key, found) ? found.key : null;
 }
 
 /** One live experiment in his words for Results → Experiments: { lines, verdict, next } (next = the next script's side). */
@@ -131,14 +139,13 @@ export function liveSummary(db, exp, result) {
   const fmt = (x) => (Number.isFinite(x) ? (exp.primary_metric === 'skip_rate' ? `${Math.round(x)}%` : String(Math.round(x))) : '—');
   const name = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' };
   const lines = Object.entries(result?.platforms ?? {}).map(([platform, p]) => `${name[platform] ?? platform}: ${p.arms.map((a) => `${VARIANT_LABELS[a.variant] ?? a.variant} ${a.n} video${a.n === 1 ? '' : 's'} (${metric} ${fmt(a.median)})`).join(' · ')}${p.leftOut ? ` · ${p.leftOut} not counted: no number from about ${exp.compare_at_hours} hours after posting` : ''}${excludedLines(p.excluded).map((line) => ` · ${line}`).join('')}`);
-  const leaders = [...new Set(Object.values(result?.platforms ?? {}).map(leaderOf).filter(Boolean))];
-  const best = Object.values(result?.platforms ?? {}).find((p) => leaderOf(p));
-  const verdict = leaders.length === 1
-    // Never "100%": a few videos are never certain.
-    ? `"${VARIANT_LABELS[leaders[0]] ?? leaders[0]}" looks better (${Math.min(99, Math.round(Math.max(best.pBetter, 1 - best.pBetter) * 100))}% confidence). An early signal: we keep watching even after a rule is set.`
-    : Object.values(result?.platforms ?? {}).some((p) => p.verdict?.label === 'no_clear_difference')
-      ? 'No clear difference yet: check again after more videos.'
-      : `Not enough data yet: at least ${minPerArm(exp)} videos per side needed, with ~${exp.compare_at_hours} h of numbers.`;
+  const read = Object.entries(result?.platforms ?? {});
+  const ahead = read.filter(([, p]) => leaderOf(p));
+  const sides = new Set(ahead.map(([, p]) => leaderOf(p))).size;
+  const verdict = sides === 1
+    ? ahead.map(([platform, p]) => `${name[platform] ?? platform}: ${p.verdict.text}`).join(' ')
+    : sides > 1 ? 'Too early to tell: the platforms disagree, so neither side is named.'
+      : `Too early to tell: it takes ${minPerArm(exp)} different videos on each side of one platform, with numbers from about ${exp.compare_at_hours} hours after posting, and a clear difference.`;
   const next = spec?.source === 'assigned' && ['planned', 'running'].includes(exp.status) && !anyConfirmed(db, Object.values(spec.rules))
     ? VARIANT_LABELS[fewest(spec.variants, assignedRows(db, exp.id))] ?? null
     : null;
@@ -155,5 +162,8 @@ export const isDetected = (exp) => liveSpec(exp)?.source === 'detected';
 export function ruleOf(db, exp) {
   const spec = liveSpec(exp);
   if (!spec) return [];
-  return Object.entries(spec.rules).map(([variant, key]) => ({ variant, key, status: db.get('SELECT status FROM learned_rules WHERE key = ?', key)?.status ?? null }));
+  return Object.entries(spec.rules).map(([variant, key]) => {
+    const row = ruleRow(db, key);
+    return { variant, key, status: row?.status ?? null, rev: row?.rev ?? null };
+  });
 }

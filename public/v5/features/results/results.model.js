@@ -1,3 +1,4 @@
+import { exposureIn, WATCH_SHARES } from '../../core/claim.js';
 import { ageDays, isHinglish, PLATFORMS, WEEK_DAYS } from '../../../v2/features/stats/best-of.js';
 
 export const MIN_VIEWS = 100;
@@ -5,6 +6,12 @@ export const MIN_SAMPLE = 3;
 const count = value => Number.isFinite(value) && value >= 0 ? value : null;
 /** Shown to the usual audience: not a trial reel, and not one whose audience nobody knows (server: evidence.js). */
 export const ordinary = post => !post.trial && post.audience !== 'unknown';
+
+/** Whether enough saw what a watch share is taken from: the count read close to it, or else the post's own views. */
+export function shareSeen(post, metric) {
+  const read = exposureIn(post, WATCH_SHARES[metric]);
+  return (read === undefined ? views(post) : read) >= MIN_VIEWS;
+}
 
 // Only rankings can use a reading outside the snapshot window. A recorded zero wins over plays.
 export function views(post, latest = false) {

@@ -6,7 +6,7 @@
 // Suggestions land in Research as topics; nothing is produced or published automatically.
 import { evidenceByIds } from './evidence.js';
 import { publishedPosts } from '../analytics/learning.js';
-import { scorePosts } from '../analytics/learning-loop.js';
+import { scorable, scorePosts } from '../analytics/learning-loop.js';
 import { newId, nowIso, parseJson, truncate } from '../core/util.js';
 
 const WINNER_SCORE = 0.75;
@@ -53,7 +53,7 @@ export function findRevisits(db, settings) {
     if (suggest(db, { key: `revisit:update:${item.id}`, title, pillar: 'news', series: 'ai-news', kind: 'time_sensitive', evidenceIds: changed.map((e) => e.id), problem: `${whatIsGone(changed, videoName(db, item.id, settings))} Check if the video needs a correction (Community → Corrections) or a short update.` })) created.push(title);
   }
   const cutoff = Date.now() - WINNER_AGE_DAYS * 86_400_000;
-  const winners = scorePosts(publishedPosts(db, 72)).filter((p) => p.score >= WINNER_SCORE && new Date(p.publishedAt).getTime() <= cutoff && p.pillar !== 'news');
+  const winners = scorePosts(scorable(publishedPosts(db, 72))).filter((p) => p.score >= WINNER_SCORE && new Date(p.publishedAt).getTime() <= cutoff && p.pillar !== 'news');
   for (const p of winners) {
     const series = settings.series.find((s) => s.name === p.series)?.id ?? null;
     const title = `Part 2: ${p.title}`;

@@ -109,7 +109,7 @@ async function video(db, settings, { seconds, line = 'A plain line.', title = 'A
   }
 }
 
-test('the answer: per platform, never a winner below five a side; Keep watching stores one experiment that counts on', async () => {
+test('the answer: per platform, never a winner below eight a side; Keep watching stores one experiment that counts on', async () => {
   const db = freshDb('own-answers');
   try {
     const settings = settingsFor(db);
@@ -121,7 +121,7 @@ test('the answer: per platform, never a winner below five a side; Keep watching 
     assert.equal(yt.metric, 'views');
     assert.equal(yt.state, 'need');
     assert.equal(yt.leader, null, 'four videos on a side: no winner');
-    assert.equal(yt.missing, 1);
+    assert.equal(yt.missing, 4);
     assert.deepEqual(yt.arms, [{ variant: 'under:37', n: 4, value: 101.5, seconds: null }, { variant: 'from:37', n: 4, value: 201.5, seconds: null }]);
   } finally {
     db.close();
@@ -145,8 +145,8 @@ test('what the weekly report prints names the sides in words, never by their sto
   const db = freshDb('own-names');
   try {
     const settings = settingsFor(db);
-    for (let i = 0; i < 6; i += 1) await video(db, settings, { seconds: 20 + i, line: 'Why is it slow?', yt: { views: 100 + i }, ig: { views: 100 } });
-    for (let i = 0; i < 6; i += 1) await video(db, settings, { seconds: 50 + i, yt: { views: 200 + i }, ig: { views: 100 } });
+    for (let i = 0; i < 8; i += 1) await video(db, settings, { seconds: 20 + i, line: 'Why is it slow?', yt: { views: 100 + i }, ig: { views: 100 } });
+    for (let i = 0; i < 8; i += 1) await video(db, settings, { seconds: 50 + i, yt: { views: 200 + i }, ig: { views: 100 } });
     await video(db, settings, { seconds: 22, yt: { views: 1 } });
     const said = () => ['length', 'opening'].flatMap((key) => Object.values(JSON.parse(keepQuestion(db, key).result_json).platforms).map((r) => r.verdict.text));
     const enough = said().join('\n');
@@ -154,7 +154,7 @@ test('what the weekly report prints names the sides in words, never by their sto
     assert.match(enough, /"\d+ s or longer"|"Under \d+ s"/);
     db.run("DELETE FROM metric_observations WHERE value > 150");
     const few = said().join('\n');
-    assert.match(few, /Not enough posts yet/);
+    assert.match(few, /8 different videos are needed on each side/);
     assert.doesNotMatch(few, /under:|from:|asks: |tells: /);
   } finally { db.close(); }
 });
@@ -164,8 +164,8 @@ test('the answer with enough videos, kept, stopped and kept again', async () => 
   try {
     const settings = settingsFor(db);
     // The short ones are watched further through, and the long ones are seen twice as much: the answer is the views.
-    for (let i = 0; i < 6; i += 1) await video(db, settings, { seconds: 20 + i, line: 'Why is it slow?', yt: { views: 100 + i, averageViewPercentage: 70, averageViewDuration: 14 }, ig: { views: 100 } });
-    for (let i = 0; i < 6; i += 1) await video(db, settings, { seconds: 50 + i, yt: { views: 200 + i, averageViewPercentage: 40, averageViewDuration: 22 }, ig: { views: 100 } });
+    for (let i = 0; i < 8; i += 1) await video(db, settings, { seconds: 20 + i, line: 'Why is it slow?', yt: { views: 100 + i, averageViewPercentage: 70, averageViewDuration: 14 }, ig: { views: 100 } });
+    for (let i = 0; i < 8; i += 1) await video(db, settings, { seconds: 50 + i, yt: { views: 200 + i, averageViewPercentage: 40, averageViewDuration: 22 }, ig: { views: 100 } });
 
     const answers = ownAnswers(db);
     assert.deepEqual(answers.map((q) => q.key), ['length', 'opening'], 'all in the day and no number in a title: those two are left out');
@@ -185,7 +185,7 @@ test('the answer with enough videos, kept, stopped and kept again', async () => 
     assert.equal(kept.status, 'running');
     assert.equal(kept.variable, 'own_length');
     assert.equal(kept.hypothesis, 'Shorter or longer?');
-    assert.equal(kept.min_posts_per_arm, 5);
+    assert.equal(kept.min_posts_per_arm, 8);
     const stored = JSON.parse(db.get('SELECT result_json FROM experiments WHERE id = ?', kept.id).result_json);
     assert.equal(stored.platforms.youtube.verdict.label, 'directional');
 
@@ -195,8 +195,8 @@ test('the answer with enough videos, kept, stopped and kept again', async () => 
     const after = ownAnswers(db).find((q) => q.key === 'length');
     assert.equal(after.watching, true);
     assert.deepEqual(after.variants, JSON.parse(kept.variants_json));
-    assert.equal(after.platforms.find((p) => p.platform === 'youtube').arms[1].n, 9);
-    assert.equal(analyzeExperiment(db, kept.id).platforms.youtube.arms[1].n, 9, 'the daily job reads it the same way');
+    assert.equal(after.platforms.find((p) => p.platform === 'youtube').arms[1].n, 11);
+    assert.equal(analyzeExperiment(db, kept.id).platforms.youtube.arms[1].n, 11, 'the daily job reads it the same way');
 
     db.run("UPDATE experiments SET status = 'stopped' WHERE id = ?", kept.id);
     assert.equal(ownAnswers(db).find((q) => q.key === 'length').watching, false);
@@ -213,11 +213,11 @@ test('an answer shows the numbers of the videos it is judged by; one whose views
   const db = freshDb('own-one-list');
   const settings = settingsFor(db);
   const put = async (n, line, ig) => { for (let i = 0; i < n; i += 1) await video(db, settings, { seconds: 30, line, ig }); };
-  await put(5, 'Why is it slow?', { reels_skip_rate: 25, views: 400 });
+  await put(8, 'Why is it slow?', { reels_skip_rate: 25, views: 400 });
   await put(2, 'Why is it slow?', { reels_skip_rate: 95 });
-  await put(5, 'Here is the fix.', { reels_skip_rate: 70, views: 400 });
+  await put(8, 'Here is the fix.', { reels_skip_rate: 70, views: 400 });
   const ig = ownAnswers(db).find((q) => q.key === 'opening').platforms.find((p) => p.platform === 'instagram');
   // The two have the number but no views, so nothing says how many it was a share of: left out, and said.
   assert.deepEqual([ig.metric, ig.state, ig.leader, ig.without, ig.excluded.exposure], ['skip_rate', 'ahead', 'asks', 0, 2]);
-  assert.deepEqual(ig.arms.map((a) => [a.variant, a.n, a.value]), [['asks', 5, 25], ['tells', 5, 70]]);
+  assert.deepEqual(ig.arms.map((a) => [a.variant, a.n, a.value]), [['asks', 8, 25], ['tells', 8, 70]]);
 });

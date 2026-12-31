@@ -1,6 +1,7 @@
 // Which published posts may stand for a number or a comparison, the same for every screen: whose audience it was, how
 // many saw what a rate is a share of, and each video once. Pure: no database.
-import { bottomFor, RATES } from './metrics.js';
+import { RATES } from './metrics.js';
+import { exposureIn, MIN_EXPOSURE, WATCH_SHARES } from '../../public/v5/core/claim.js';
 import { parseJson } from '../core/util.js';
 
 export const trialType = (options) => {
@@ -27,14 +28,11 @@ export const isOrdinary = (post) => !post.audience || post.audience === 'ordinar
 
 // ---- enough seen behind a rate --------------------------------------------------------------------------------------
 
-export const MIN_EXPOSURE = 100;
+export { MIN_EXPOSURE };
 
 // What each rate is a share of: the raw counts to try, in order. A plain count needs none.
 const EXPOSURE = Object.freeze({
-  skip_rate: [['reels_skip_rate', 'views']],
-  avg_view_pct: [['averageViewPercentage', 'views'], ['ig_reels_avg_watch_time', 'views'], ['fb_reels_avg_watch_time', 'views'], ['fb_reels_avg_watch_time', 'plays']],
-  averageViewPercentage: [['averageViewPercentage', 'views']],
-  stayedToWatchPct: [['stayedToWatchPct', 'shownInFeed'], ['stayedToWatchPct', 'views']],
+  ...WATCH_SHARES,
   ...Object.fromEntries(Object.entries(RATES).map(([metric, pair]) => [metric, [pair]])),
 });
 
@@ -42,14 +40,7 @@ const EXPOSURE = Object.freeze({
 export const PAIRS = Object.freeze([...new Map(Object.values(EXPOSURE).flat().map((pair) => [pair.join('/'), pair])).values()]);
 
 /** How many the rate was taken from: the count read close enough to it, or null when there is none. */
-export function exposureOf(post, metric) {
-  for (const [top, bottom] of EXPOSURE[metric] ?? []) {
-    if (post.raw?.[top] === undefined) continue;
-    const value = bottomFor(post.raw, post.bottoms ?? {}, top, bottom);
-    if (Number.isFinite(value)) return value;
-  }
-  return null;
-}
+export const exposureOf = (post, metric) => exposureIn(post, EXPOSURE[metric] ?? []) ?? null;
 
 export const seenEnough = (post, metric) => !Object.hasOwn(EXPOSURE, metric) || exposureOf(post, metric) >= MIN_EXPOSURE;
 

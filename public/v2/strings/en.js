@@ -573,7 +573,7 @@ export const STRINGS = deepFreeze({
       none: 'Too few videos of each kind to compare yet. {count} with YouTube numbers so far.',
       pair: '{a}: a typical video gets {am} YouTube views ({an}). {b}: a typical video gets {bm} ({bn}).',
       hint: 'The middle halves of the two kinds overlap, or there are few videos, so this is a hint, not a rule. Try the leading kind again and check.',
-      gap: 'The gap is bigger than the usual spread. Lean into the leading kind, and keep checking.',
+      gap: 'The gap is bigger than the usual spread. This is not proof yet, so keep checking.',
       from: 'From {n} of {all} published videos.', leftOut: 'Kinds with fewer than {min} videos are left out.', swing: 'Small numbers swing a lot; one viral video can pull the typical number up.',
     },
     show: { label: 'Show as', charts: 'Charts', table: 'Table' },

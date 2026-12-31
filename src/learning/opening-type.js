@@ -1,5 +1,6 @@
 // How a video opens, read from its first spoken line by fixed word rules (src/qc/hook.js has the patterns), so Results can
 // show which openings people skip less. It only describes: nothing is blocked or warned about from here.
+import { openingSaid } from '../content/spoken-opening.js';
 import { ADDRESS, NAME_FIRST } from '../qc/hook.js';
 
 const OPENING_WORDS = 8; // about the first three seconds
@@ -9,7 +10,7 @@ export const OPENING_LABELS = Object.freeze({ ai_first: 'Starts with "AI"', name
 
 /** 'ai_first' | 'name_first' | 'to_viewer' | 'story' for a package, or null when its first line is not known. */
 export function openingTypeOf(pkg) {
-  const said = String(pkg?.scenes?.[0]?.narration ?? '').trim().split(/\s+/).slice(0, OPENING_WORDS).join(' ').replace(/^[^\p{L}\p{N}]+/u, '');
+  const said = String(openingSaid(pkg)).trim().split(/\s+/).slice(0, OPENING_WORDS).join(' ').replace(/^[^\p{L}\p{N}]+/u, '');
   if (!said) return null;
   if (AI_FIRST.test(said)) return 'ai_first';
   if (NAME_FIRST.test(said)) return 'name_first';

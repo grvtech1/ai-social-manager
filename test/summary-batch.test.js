@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { freshDb } from './helpers.js';
 import { hookAngleOf, publishedPosts } from '../src/analytics/learning.js';
 import { audienceOf } from '../src/analytics/evidence.js';
+import { opensWithHook } from '../src/content/spoken-opening.js';
 import { calculated } from '../src/analytics/metrics.js';
 import { trialType } from '../src/analytics/post-comparison.js';
 import { OPENING_LABELS, openingTypeOf } from '../src/learning/opening-type.js';
@@ -65,7 +66,7 @@ function referencePublishedPosts(db, ageHours = 72) {
         id: p.id, contentId: p.content_id, platform: p.platform, title: p.title, series: pkg.topic?.series ?? p.series, pillar: p.pillar,
         durationSeconds: p.duration_s, durationBucket: p.duration_s ? (p.duration_s < 30 ? '<30s' : p.duration_s < 45 ? '30–45s' : '45s+') : 'unknown',
         hookAngle: hookAngleOf(pkg), opening: OPENING_LABELS[openingTypeOf(pkg)], experiment: pkg.experiment ?? null, mode: p.mode, url: p.remote_url,
-        hookChoice: pkg.hookChoice ?? null, trial: p.platform === 'instagram' ? trialType(p.options_json) : null,
+        hookChoice: opensWithHook(pkg) ? pkg.hookChoice ?? null : null, trial: p.platform === 'instagram' ? trialType(p.options_json) : null,
         audience: audienceOf({ platform: p.platform, options: p.options_json, mode: p.mode }),
         presenterMode: pkg.presenter?.mode ?? null, ttsProvider: p.tts_provider ?? null,
         firstLine: pkg.scenes?.[0]?.narration ?? null, ytTitle: pkg.platforms?.youtube?.title ?? null,

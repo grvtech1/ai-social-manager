@@ -2,9 +2,10 @@
 // app reads by itself from every published video, so he types no name, no variable and no metric. Pure.
 import { localTime } from '../core/util.js';
 import { pickSides } from '../analytics/evidence.js';
+import { CLAIM_PER_SIDE } from '../../public/v5/core/claim.js';
 
 const PREFIX = 'own_';
-export const MIN_PER_SIDE = 5; // the limit the experiments that run themselves use
+export const MIN_PER_SIDE = CLAIM_PER_SIDE; // different videos on each side before anything is claimed
 export const AT_HOURS = 72; // the same post age on both sides
 
 const DAY_FROM = 5;
