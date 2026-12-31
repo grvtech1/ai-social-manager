@@ -5,6 +5,7 @@ import { paths } from '../config.js';
 import { consumeOAuthState, createOAuthState, getAccount, pkcePair } from '../publishing/oauth.js';
 import { youtubeAuthUrl, youtubeDisconnect, youtubeExchangeCode, requestedScopes } from '../publishing/youtube.js';
 import { instagramAuthUrl, instagramConnectWithToken, instagramDisconnect, instagramExchangeCode, instagramScopes } from '../publishing/instagram.js';
+import { directMissing } from '../publishing/instagram-direct.js';
 import { facebookConnectWithToken, facebookDisconnect, facebookScopes } from '../publishing/facebook.js';
 import { applyPostCover, cancelPost, recordManualPost, resetTrialReelIneligible, retryPost, schedulePublishing } from '../publishing/publisher.js';
 import { listPosts } from './posts-list.js';
@@ -52,7 +53,9 @@ export function registerGrowth(router, ctx) {
         tunnelHelper: Boolean(ctx.quickTunnel?.available()),
       },
       // A Facebook Page: connected by pasting a token (no redirect), so no redirect URI is shown.
-      facebook: { ...getAccount(db, 'facebook'), requestedScopes: facebookScopes(s), appConfigured: secrets.has('facebook_app_id') && secrets.has('facebook_app_secret') },
+      facebook: { ...getAccount(db, 'facebook'), requestedScopes: facebookScopes(s), appConfigured: secrets.has('facebook_app_id') && secrets.has('facebook_app_secret'),
+        // reelsWay: 'direct' when Instagram Reels go straight to Meta through this Page, else what is missing (instagram-direct.js).
+        reelsWay: getAccount(db, 'instagram').status === 'connected' ? directMissing(db, s) ?? 'direct' : null },
       mode: s.publishing.mode,
     });
   });

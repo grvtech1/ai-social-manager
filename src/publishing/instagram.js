@@ -36,9 +36,11 @@ export const IG_METRICS = ['views', 'reach', 'saved', 'shares', 'likes', 'commen
 // Graph API codes that mean "too many calls, wait" (application, user, page and custom rate limits).
 const WAIT_CODES = Object.freeze([4, 17, 32, 613]);
 
-function graphError(r, what) {
+/** `api`: which door was asked; on the direct way (a route) the token that is refused is the Facebook Page's. */
+function graphError(r, what, api = null) {
   const e = r.json?.error ?? {};
   const code = e.code;
+  if (code === 190 && api?.route) return withMetaDetails(new MissingRequirementError('The Facebook Page token Instagram is reached with is invalid or expired', 'Reconnect the Facebook Page in Publishing → Accounts.'), e);
   if (code === 190) return withMetaDetails(new MissingRequirementError('Instagram access token is invalid or expired', 'Reconnect Instagram in Publishing → Accounts.'), e);
   if (WAIT_CODES.includes(code) || e.is_transient) {
     // Instagram's own code and words, so a repeat can be told apart (a rate limit or a passing problem on its side).
@@ -155,24 +157,30 @@ export async function instagramDisconnect({ db, secrets }) {
   return { revoked: false };
 }
 
-export async function instagramContainerStatus({ token, version, containerId }) {
-  const r = await request(`${GRAPH}/${version}/${containerId}?fields=status_code,status&access_token=${encodeURIComponent(token)}`);
-  if (!r.ok) throw graphError(r, 'container status');
+/** Which door a call uses: Instagram Login by default; the direct way (instagram-direct.js) names graph.facebook.com instead. */
+const INSTAGRAM_LOGIN = Object.freeze({ graph: GRAPH });
+
+export async function instagramContainerStatus({ token, version, containerId, api = INSTAGRAM_LOGIN }) {
+  const r = await request(`${api.graph}/${version}/${containerId}?fields=status_code,status&access_token=${encodeURIComponent(token)}`);
+  if (!r.ok) throw graphError(r, 'container status', api);
   return { code: r.json?.status_code, detail: r.json?.status };
 }
 
-export async function instagramPublishingQuota({ token, version, userId }) {
-  const r = await request(`${GRAPH}/${version}/${userId}/content_publishing_limit?fields=quota_usage,config&access_token=${encodeURIComponent(token)}`);
+export async function instagramPublishingQuota({ token, version, userId, api = INSTAGRAM_LOGIN }) {
+  const r = await request(`${api.graph}/${version}/${userId}/content_publishing_limit?fields=quota_usage,config&access_token=${encodeURIComponent(token)}`);
   if (!r.ok) return null;
   const d = r.json?.data?.[0];
   return d ? { used: d.quota_usage, total: d.config?.quota_total } : null;
 }
 
-export async function instagramMedia({ token, version, mediaId }) {
-  const r = await request(`${GRAPH}/${version}/${mediaId}?fields=id,permalink,shortcode,timestamp,caption&access_token=${encodeURIComponent(token)}`);
-  if (!r.ok) throw graphError(r, 'media lookup');
+export async function instagramMedia({ token, version, mediaId, api = INSTAGRAM_LOGIN }) {
+  const r = await request(`${api.graph}/${version}/${mediaId}?fields=id,permalink,shortcode,timestamp,caption&access_token=${encodeURIComponent(token)}`);
+  if (!r.ok) throw graphError(r, 'media lookup', api);
   return r.json;
 }
+
+/** The code in a post's link: the same on both hosts, unlike its id. null when there is none. */
+export const shortcodeOf = (media) => media.shortcode ?? String(media.permalink ?? '').match(/\/(?:reel|p|tv)\/([A-Za-z0-9_-]+)/)?.[1] ?? null;
 
 /** Map a post's shortcode (from its URL) to the media ID the insights API needs. */
 /** Your recent media ({ id, shortcode, permalink }), newest first: up to maxPages × 50 posts. */
@@ -204,15 +212,16 @@ export async function instagramResolveShortcode({ token, version, userId, shortc
 
 /**
  * The post this publish made, found by its caption: made at or after `sinceIso` (when its publishing began) and not
- * one of `exclude` (already another video's). An older post with the same caption is never taken for it.
+ * one of `exclude` (already another video's: its id, or its shortcode, as the same Reel has another id on the other host).
+ * An older post with the same caption is never taken for it.
  */
-export async function instagramFindRecent({ token, version, userId, caption, sinceIso = null, exclude = new Set() }) {
-  const r = await request(`${GRAPH}/${version}/${userId}/media?fields=id,caption,permalink,timestamp&limit=15&access_token=${encodeURIComponent(token)}`);
+export async function instagramFindRecent({ token, version, userId, caption, sinceIso = null, exclude = new Set(), api = INSTAGRAM_LOGIN }) {
+  const r = await request(`${api.graph}/${version}/${userId}/media?fields=id,caption,permalink,timestamp&limit=15&access_token=${encodeURIComponent(token)}`);
   // An answer without the list is a search that failed, never "the post is not there".
-  if (!r.ok || !Array.isArray(r.json?.data)) throw graphError(r, 'recent media lookup');
+  if (!r.ok || !Array.isArray(r.json?.data)) throw graphError(r, 'recent media lookup', api);
   const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
   const made = madeSince(sinceIso);
-  return r.json.data.find((m) => !exclude.has(String(m.id)) && made(m.timestamp) && norm(m.caption) === norm(caption)) ?? null;
+  return r.json.data.find((m) => !exclude.has(String(m.id)) && !exclude.has(shortcodeOf(m)) && made(m.timestamp) && norm(m.caption) === norm(caption)) ?? null;
 }
 
 /**
@@ -240,11 +249,57 @@ const publishedNotFound = (cause = null) => new IntegrationError(
   { details: { uncertain: true, alreadyPublished: true } },
 );
 
+const UPLOAD_TRIES = 4;
+
+/** How many bytes of a direct upload Meta already has (video_status of the container); 0 when it does not say. Only its "complete" means all. */
+async function bytesArrived({ token, version, containerId, size, api }) {
+  const r = await request(`${api.graph}/${version}/${containerId}?fields=id,status,status_code,video_status&access_token=${encodeURIComponent(token)}`);
+  const phase = r.json?.video_status?.uploading_phase;
+  if (phase?.status === 'complete') return size;
+  const bytes = Number(phase?.bytes_transferred);
+  return Number.isInteger(bytes) && bytes > 0 && bytes < size ? bytes : 0;
+}
+
+async function sendBytes({ uri, token, filePath, size, offset, api }) {
+  const r = await request(uri, {
+    method: 'POST',
+    headers: { Authorization: `OAuth ${token}`, offset: String(offset), file_size: String(size), 'Content-Type': 'application/octet-stream', 'Content-Length': String(size - offset) },
+    body: fs.createReadStream(filePath, { start: offset }),
+    timeoutMs: 15 * 60_000,
+  });
+  // The upload host says why in debug_info, not in error.
+  if (!r.ok || r.json?.success === false) throw graphError(r.json?.error ? r : { ...r, json: { error: { message: r.json?.debug_info?.message } } }, 'video upload', api);
+}
+
+/**
+ * The file itself. The direct way goes on from the byte Meta has (after a dropped connection, or a run that stopped
+ * half-way), a few times; without it the file is sent once from the start.
+ */
+async function uploadVideo({ token, version, saved, filePath, api, shouldAbort }) {
+  const size = fs.statSync(filePath).size;
+  const send = (offset) => sendBytes({ uri: saved.uploadUri, token, filePath, size, offset, api });
+  if (!api.route) return send(0);
+  const arrived = () => bytesArrived({ token, version, containerId: saved.containerId, size, api });
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const offset = attempt > 1 || saved.resumed ? await arrived() : 0;
+      if (offset < size) await send(offset);
+      return undefined;
+    } catch (err) {
+      if (!err.retryable || attempt >= UPLOAD_TRIES) throw err;
+      if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped during the upload; it can resume later');
+      await sleep(POLL_MS);
+    }
+  }
+}
+
 /**
  * Publish a Reel step by step. `state` is persisted by the caller after each step so a crash
- * resumes (never a second container or a second publish).
+ * resumes (never a second container or a second publish). `api` with a `route` (the direct way) keeps that route in the
+ * state, so a restart asks the same host, and `sendingAt`: "it may be live", saved just before media_publish and taken
+ * back only after a clear no or when nothing left this PC.
  */
-export async function instagramPublish({ token, userId, version, filePath, meta, settings, state = {}, onState, shouldAbort, publicUrl = null, coverUrl = null }) {
+export async function instagramPublish({ token, userId, version, filePath, meta, settings, state = {}, onState, shouldAbort, publicUrl = null, coverUrl = null, api = INSTAGRAM_LOGIN }) {
   const qs = (p) => form({ ...p, access_token: token });
   let s = { ...state };
   if (!s.containerId) {
@@ -252,39 +307,34 @@ export async function instagramPublish({ token, userId, version, filePath, meta,
       media_type: 'REELS',
       caption: meta.caption,
       // A Trial Reel goes to non-followers first (Meta's trial_params): it is not shared to his feed.
-      ...(meta.trial ? { trial_params: JSON.stringify({ graduation_strategy: meta.trial }) } : { share_to_feed: settings.publishing.instagram.shareToFeed }),
+      ...(meta.trial ? { trial_params: JSON.stringify({ graduation_strategy: meta.trial }) }
+        : api.route ? {}                                     // not in the direct way's list; sharing to the feed is its default
+          : { share_to_feed: settings.publishing.instagram.shareToFeed }),
       thumb_offset: settings.publishing.instagram.thumbOffsetMs,
       // His chosen cover (a public link through his tunnel); without one Instagram uses the frame at thumb_offset.
       cover_url: coverUrl ?? undefined,
       is_ai_generated: meta.isAiGenerated ? 'true' : undefined,
       ...(publicUrl ? { video_url: publicUrl } : { upload_type: 'resumable' }),
     };
-    const r = await request(`${GRAPH}/${version}/${userId}/media`, { method: 'POST', body: qs(params) });
-    if (!r.ok || !r.json?.id) throw trialRefusal(graphError(r, 'container creation'), meta.trial);
-    s = { ...s, containerId: r.json.id, uploadUri: r.json.uri ?? `${RUPLOAD}/${version}/${r.json.id}`, createdAt: new Date().toISOString(), uploaded: Boolean(publicUrl) };
+    const r = await request(`${api.graph}/${version}/${userId}/media`, { method: 'POST', body: qs(params) });
+    if (!r.ok || !r.json?.id) throw trialRefusal(graphError(r, 'container creation', api), meta.trial);
+    s = { ...s, containerId: r.json.id, uploadUri: r.json.uri ?? `${RUPLOAD}/${version}/${r.json.id}`, createdAt: new Date().toISOString(), uploaded: Boolean(publicUrl), ...(api.route ? { route: api.route } : {}) };
     await onState(s);
   }
   if (!publicUrl && !s.uploaded) {
     if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped before the upload');
-    const size = fs.statSync(filePath).size;
-    const r = await request(s.uploadUri, {
-      method: 'POST',
-      headers: { Authorization: `OAuth ${token}`, offset: '0', file_size: String(size), 'Content-Type': 'application/octet-stream', 'Content-Length': String(size) },
-      body: fs.createReadStream(filePath),
-      timeoutMs: 15 * 60_000,
-    });
-    if (!r.ok || r.json?.success === false) throw graphError(r, 'video upload');
+    await uploadVideo({ token, version, saved: { ...s, resumed: Boolean(state.containerId) }, filePath, api, shouldAbort });
     s = { ...s, uploaded: true };
     await onState(s);
   }
   if (!s.mediaId) {
     const deadline = Date.now() + 10 * 60_000;
     for (;;) {
-      const st = await instagramContainerStatus({ token, version, containerId: s.containerId });
+      const st = await instagramContainerStatus({ token, version, containerId: s.containerId, api });
       if (st.code === 'FINISHED') break;
       if (st.code === 'PUBLISHED') {
         // A state saved without createdAt (an older run): the last two hours, never yesterday's post.
-        const found = await instagramFindRecent({ token, version, userId, caption: meta.caption, sinceIso: s.createdAt ?? new Date(Date.now() - 2 * 3600_000).toISOString() })
+        const found = await instagramFindRecent({ token, version, userId, api, caption: meta.caption, sinceIso: s.createdAt ?? new Date(Date.now() - 2 * 3600_000).toISOString() })
           .catch((err) => { throw publishedNotFound(err); });
         if (!found) throw publishedNotFound();
         s = { ...s, mediaId: found.id };
@@ -299,16 +349,28 @@ export async function instagramPublish({ token, userId, version, filePath, meta,
     }
   }
   if (!s.mediaId) {
-    const quota = await instagramPublishingQuota({ token, version, userId });
+    const quota = await instagramPublishingQuota({ token, version, userId, api });
     if (quota && quota.total && quota.used >= quota.total) throw new IntegrationError(`Instagram publishing limit reached (${quota.used}/${quota.total} in 24 h)`, { retryable: true });
     if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped just before the final publish step');
-    const r = await request(`${GRAPH}/${version}/${userId}/media_publish`, { method: 'POST', body: qs({ creation_id: s.containerId }) });
-    if (!r.ok || !r.json?.id) throw graphError(r, 'publish');
+    const before = s;
+    const takeBack = async () => { if (api.route) await onState(before); };
+    if (api.route) {
+      s = { ...s, sendingAt: s.sendingAt ?? new Date().toISOString() };
+      await onState(s);
+    }
+    const r = await request(`${api.graph}/${version}/${userId}/media_publish`, { method: 'POST', body: qs({ creation_id: s.containerId }) }).catch(async (err) => {
+      if (err.details?.notSent) await takeBack();
+      throw err;
+    });
+    if (!r.ok || !r.json?.id) {
+      if (isClearNo(r)) await takeBack();
+      throw graphError(r, 'publish', api);
+    }
     s = { ...s, mediaId: r.json.id, ...issueOf(r.json) };
     await onState(s);
   }
-  const media = await instagramMedia({ token, version, mediaId: s.mediaId });
-  return { mediaId: s.mediaId, permalink: media.permalink, timestamp: media.timestamp, state: s, configIssue: s.configIssue ?? null };
+  const media = await instagramMedia({ token, version, mediaId: s.mediaId, api });
+  return { mediaId: s.mediaId, permalink: media.permalink, shortcode: media.shortcode ?? null, timestamp: media.timestamp, state: s, configIssue: s.configIssue ?? null };
 }
 
 /** Wait until a container is ready to use (images are usually ready at once). */
@@ -331,6 +393,12 @@ async function waitContainer({ token, version, containerId, what, shouldAbort })
 const MEDIA_TIMEOUT = Object.freeze({ code: -2, subcode: 2207003 });
 const ITEM_RETRY_WAITS_MS = Object.freeze([15_000, 30_000]);
 const isMediaTimeout = (r) => !r.ok && r.json?.error?.code === MEDIA_TIMEOUT.code && r.json?.error?.error_subcode === MEDIA_TIMEOUT.subcode;
+
+// The other answers about a picture Instagram did not get from its address: 9004 / 2207052 (could not be fetched), 2207020
+// (gone), 2207004 and 2207005 (its size or type). Same page as above.
+const PICTURE_SUBCODES = Object.freeze([MEDIA_TIMEOUT.subcode, 2207052, 2207020, 2207004, 2207005]);
+/** Instagram did not take a picture from the address it was given: another address may do. */
+export const pictureNotTaken = (err) => Boolean(err.details?.mediaDownloadTimeout) || err.details?.graphCode === 9004 || PICTURE_SUBCODES.includes(err.details?.graphSubcode);
 
 /**
  * One picture's container (image_url): only when Meta could not download the picture in time it is asked again, at most

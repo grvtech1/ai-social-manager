@@ -16,6 +16,14 @@ export function readSession(raw) {
 // A YouTube video the app has the id of is asked about by that id ("Check platform"), whatever the record says.
 export const knownOnYoutube = (post) => post.platform === 'youtube' && Boolean(post.remote_id);
 
+const LIVE_MARKS = Object.freeze(['sendingAt', 'mediaId']);
+
+/** The saved progress says the request that makes an Instagram Reel public went out: it may be live, whatever the post's state. */
+export const mayBeLive = (session) => [session, session?.earlier].some((s) => LIVE_MARKS.some((mark) => Boolean(s?.[mark])));
+
+/** The same, asked of a posts row in SQL (a record that cannot be read has no marks). */
+const MAY_BE_LIVE = `CASE WHEN json_valid(upload_session_json) THEN COALESCE(${LIVE_MARKS.flatMap((m) => [`json_extract(upload_session_json, '$.${m}')`, `json_extract(upload_session_json, '$.earlier.${m}')`]).join(', ')}) IS NOT NULL ELSE 0 END`;
+
 /** A post reconciliation could not settle on its own (the platform may have the video, the app cannot tell): his call. */
 export const needsManualCheck = (post) => {
   if (post?.state !== 'needs_reconciliation') return false;
@@ -51,18 +59,35 @@ const ON_PLATFORM = "'published', 'uploaded_private', 'uploaded_unlisted', 'sche
 
 /**
  * A post of this video that is on that platform or may be (`except`: the post that asks). While there is one, nothing
- * else of the video goes there: one rule for Publish, Retry and the publish job. A published one is answered first.
+ * else of the video goes there: one rule for Publish, Retry and the publish job. A published one is answered first. One that
+ * failed or was missed after its Reel may have gone live counts too, until he cancels it.
  */
 export const livePost = (db, contentId, platform, except = '') => db.get(
-  `SELECT * FROM posts WHERE content_id = ? AND platform = ? AND id != ? AND state IN (${ON_PLATFORM}) ORDER BY state = 'published' DESC LIMIT 1`,
+  `SELECT * FROM posts WHERE content_id = ? AND platform = ? AND id != ? AND (state IN (${ON_PLATFORM}) OR (state != 'cancelled' AND ${MAY_BE_LIVE})) ORDER BY state = 'published' DESC LIMIT 1`,
   contentId, platform, except,
 );
+
+/** A post that stopped (failed, missed, held…) after its Reel may have gone live. */
+export const isDoubtful = (post) => Boolean(post) && !ON_PLATFORM.includes(`'${post.state}'`) && mayBeLive(readSession(post.upload_session_json));
 
 /**
  * His two ways out once the post's approval was replaced (Retry would be refused), by the buttons' names on the new pages
  * and the old ones.
  */
 export const replacedWaysOut = (platform) => `Open ${PLATFORM_NAMES[platform] ?? platform}: if the video is there, press "I posted it myself" (old page: "Record manual post") and paste its link; if it is not there, press "Not on my account" (old page: in Publishing → Posts), then publish the approved video yourself with "Publish or schedule…" or "Publish remaining platforms…" (old page: "Publish…").`;
+
+/**
+ * Instead of cancelling them (an edit, a reject, an approval taken back): the posts whose Reel may be live wait for his check,
+ * so the next version is not sent beside it. `states`: those the caller would cancel; `postId`: only that post.
+ */
+export const holdMaybeLive = (db, contentId, states, postId = null) => Number(db.run(
+  `UPDATE posts SET state = 'needs_reconciliation', last_error = NULL, recovery_hint = ?, upload_session_json = json_set(upload_session_json, '$.needsManualCheck', json('true')), updated_at = ?
+    WHERE content_id = ? AND id = COALESCE(?, id) AND platform = 'instagram' AND state IN (${states.map(() => '?').join(', ')}) AND ${MAY_BE_LIVE}`,
+  `This Reel may already be on Instagram: the last try ended before Instagram's answer. ${replacedWaysOut('instagram')}`, nowIso(), contentId, postId, ...states,
+).changes ?? 0);
+
+/** What to do about a post that stopped after its Reel may have gone live (see isDoubtful). */
+export const maybeLiveHint = (name) => `Open ${name} and look for the video. If it is there, do not send it again. If it is not, press Cancel on the earlier post in Publishing → Posts (new pages: "Open publishing tools"), then send this one again.`;
 
 /** His two answers about a waiting post while another post of the video blocks any new upload. */
 const answers = (name) => `Open ${name}: if the video of this post is there, press "I posted it myself" (old page: "Record manual post") and paste its link; if it is not there, press "Not on my account" (old page: in Publishing → Posts).`;
@@ -71,11 +96,13 @@ const answers = (name) => `Open ${name}: if the video of this post is there, pre
 export function otherPostRefusal(post, other) {
   const name = PLATFORM_NAMES[post.platform] ?? post.platform;
   const waits = needsManualCheck(other);
+  const doubtful = isDoubtful(other);
   const unfinished = ['uploading', 'processing_remote', 'needs_reconciliation'].includes(other.state);
-  const what = waits ? 'waits for your check' : unfinished ? 'is not finished yet' : 'is already there';
+  const what = waits ? 'waits for your check' : doubtful ? 'may already be there' : unfinished ? 'is not finished yet' : 'is already there';
   const message = `${name}: another post of this video ${what}, so nothing was sent.`;
   if (needsManualCheck(post)) return { message, hint: answers(name) };
   if (waits) return { message, hint: `Settle that check first: open the video and press "I posted it myself" (old page: "Record manual post") if that upload is on ${name}, or "Not on my account" or "Retry" if it is not (old page: Publishing → Posts). Press Retry on this post only if the video is still not on ${name}.` };
+  if (doubtful) return { message, hint: maybeLiveHint(name) };
   if (unfinished) return { message, hint: `Wait for that post to finish, or press "Check platform" on it in Publishing → Posts (new pages: "Open publishing tools"). Press Retry on this post only if the video is then not on ${name}.` };
   return { message, hint: 'A second post is blocked. Press Cancel on this post in Publishing → Posts (new pages: "Open publishing tools"). For a genuinely new video, create a new content item.' };
 }

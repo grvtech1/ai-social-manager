@@ -11,7 +11,9 @@ import { keywords, localDate, newId, nowIso, parseJson, sha256File } from '../co
 import { recheckEvidence } from '../research/evidence.js';
 import { getAccount, saveAccount } from './oauth.js';
 import { youtubeAccessToken, youtubeFindRecentUpload, youtubeResource, youtubeSetThumbnail, youtubeUpload, youtubeVideoStatus, YOUTUBE_SCOPES, queryOffset } from './youtube.js';
-import { configIssueNote, instagramContainerStatus, instagramFindRecent, instagramMedia, instagramPublish, instagramToken } from './instagram.js';
+import { configIssueNote, instagramContainerStatus, instagramFindRecent, instagramMedia, instagramPublish, instagramToken, pictureNotTaken, shortcodeOf } from './instagram.js';
+import { accessFor, askDirect, directFirst, idForInstagramLogin, isDirect } from './instagram-direct.js';
+import { picturesOnPage } from './page-picture.js';
 import { FACEBOOK_PUBLISH_SCOPE, REEL_MAX_SECONDS, facebookFindRecentReel, facebookPublishReel, facebookReelStatus, facebookSetReelCover, facebookToken } from './facebook.js';
 import { FB_FILE } from '../media/fb-version.js';
 import { publishablePlatforms } from '../content/next-step.js';
@@ -22,7 +24,7 @@ import { chosenCover, uploadableCover } from '../media/cover-choice.js';
 import { youtubeOutcome } from './youtube-outcome.js';
 import { youtubeDuplicate } from './youtube-duplicate.js';
 import { adoptedProgress, checkEarlierUpload, keptForCheck } from './earlier-upload.js';
-import { PLATFORM_NAMES, knownOnYoutube, livePost, needsManualCheck, otherPostRefusal, publishJobRunning, publishJobWaiting, readSession, replacedWaysOut, stopChecks } from './post-check.js';
+import { PLATFORM_NAMES, holdMaybeLive, isDoubtful, knownOnYoutube, livePost, mayBeLive, maybeLiveHint, needsManualCheck, otherPostRefusal, publishJobRunning, publishJobWaiting, readSession, replacedWaysOut, stopChecks } from './post-check.js';
 import { parsePostUrl } from './post-url.js';
 import { SKIPPED_LABEL, facebookOffNow, facebookSkip, isFacebookOn } from './facebook-switch.js';
 
@@ -137,6 +139,9 @@ export function lateDecision(settings, scheduledAt, now = Date.now()) {
   return { publish: policy === 'publish_if_within_window' && lateMinutes <= settings.publishing.lateWindowHours * 60, late: true, lateMinutes, policy };
 }
 
+/** How often a Reel that may be live is tried on its one container before he is asked (the first send, then each resume). */
+const UNCLEAR_TRIES = 3;
+
 /** After both quick temporary-link tries ended in an Instagram ERROR container: the next try waits at least this long. */
 export const IG_LATER_RETRY_SEC = 15 * 60;
 
@@ -184,7 +189,8 @@ export function stoppedBeforeUpload(db, post, approvalId, { finishAttempt = () =
   const revoked = approvalId ? Boolean(db.get('SELECT revoked_at FROM approvals WHERE id = ?', approvalId)?.revoked_at) : false;
   if (!cancelled && !revoked) return false;
   const msg = cancelled ? 'Content was cancelled before this upload could start: nothing was sent.' : 'The approval was revoked before this upload could start: nothing was sent.';
-  setPost(db, post.id, { state: 'cancelled', last_error: msg });
+  // A Reel an earlier try may have made live is not cancelled away: he looks at it.
+  if (!holdMaybeLive(db, post.content_id, ['scheduled', 'uploading'], post.id)) setPost(db, post.id, { state: 'cancelled', last_error: msg });
   finishAttempt('cancelled', msg);
   log(msg, null, 'warn');
   return true;
@@ -235,12 +241,14 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
     if (platform === 'facebook' && !isFacebookOn(db) && when.getTime() <= Date.now() + 60_000) throw facebookOffError('Or untick Facebook to publish the other platforms now, or choose a later time.');
     const account = getAccount(db, platform);
     if (account.status !== 'connected') throw new MissingRequirementError(`${PLATFORM_NAMES[platform] ?? platform} is not connected (${account.status})`, 'Connect it in Publishing → Accounts, or use Export for a manual upload.');
-    const live = livePost(db, contentId, platform);
+    const existing = db.get('SELECT * FROM posts WHERE content_id = ? AND platform = ? AND version_id = ?', contentId, platform, approval.version_id);
+    // Its own stopped upload that may be live does not block this version: the publish step goes on with that one.
+    const live = livePost(db, contentId, platform, isDoubtful(existing) ? existing.id : '');
     if (needsManualCheck(live)) throw conflict(`${PLATFORM_NAMES[platform]}: an earlier upload of this video waits for your check`, live.approval_id === approval.id ? waysOut(PLATFORM_NAMES[platform]) : replacedWaysOut(platform));
+    if (isDoubtful(live)) throw conflict(`${PLATFORM_NAMES[platform]}: an earlier upload of this video may already be there, so nothing was sent.`, maybeLiveHint(PLATFORM_NAMES[platform]));
     if (live) throw conflict(`Already posted on ${platform}: ${live.remote_url}`, 'Duplicate publication is blocked. Create a new content item for a genuinely new video.');
     fbBlock = platform === 'facebook' ? facebookNotReady(db, contentId) : null;
     if (fbBlock) throw fbBlock.error;
-    const existing = db.get('SELECT * FROM posts WHERE content_id = ? AND platform = ? AND version_id = ?', contentId, platform, approval.version_id);
     const postTrial = platform === 'instagram' ? trial : null;
     const optionsJson = postTrial ? JSON.stringify({ trial: postTrial }) : null;
     let postId;
@@ -577,14 +585,17 @@ export async function applyPostCover({ db, secrets, settings, postId, expected, 
 const NO_COVER_LINK = 'Instagram shows a frame of the video as the cover: set your chosen cover in the Instagram app (Reel → ⋯ → Edit → Cover).';
 
 /**
- * His chosen cover for Instagram: a short-lived share link (cover_url) through the tunnel named on this PC, else
- * through the temporary link this step opens (`tunnel`); with neither, a note to set it in the Instagram app
+ * His chosen cover for Instagram: a short-lived share link (cover_url) through the tunnel named on this PC, else an
+ * unpublished photo on his Facebook Page (`putOnPage`, page-picture.js), else
+ * through the temporary link this step opens (`tunnel`); with none, a note to set it in the Instagram app
  * (Instagram then shows the frame at thumb_offset). `cover`: as checked by the publish step (null: none).
- * Returns { coverUrl, note, release }: release() when the step ends (it closes a temporary link).
+ * Returns { coverUrl, note, release, onPage }: release() when the step ends (it closes a temporary link, or deletes the photo).
  */
-export async function instagramCoverStep({ db, cover, postId, origin = tunnelOrigin(), tunnel = null, prepare = uploadableCover, log = () => {} }) {
+export async function instagramCoverStep({ db, cover, postId, origin = tunnelOrigin(), tunnel = null, putOnPage = null, prepare = uploadableCover, log = () => {} }) {
   const nothing = () => {};
   if (!cover) return { coverUrl: null, note: null, release: nothing };
+  const photo = !origin && putOnPage ? await putOnPage([await prepare(cover.file)]) : null;
+  if (photo) return { coverUrl: photo.urls[0], note: null, release: photo.release, onPage: true };
   let base = origin;
   let release = nothing;
   if (!base && tunnel?.available()) {
@@ -738,6 +749,33 @@ export async function instagramWithVideoLink({ db, postId, filePath, tunnel, pub
   throw new IntegrationError('Instagram could not process the video after two temporary-link attempts', { details: { containerFailed: true } });
 }
 
+/**
+ * The cover of a Reel while it is published: first an unpublished photo on his Facebook Page, and `byLink()` swaps that for a
+ * link once the photo did not do. It never stops the video: if it cannot be prepared, the Reel goes with a note.
+ * `made`: a saved direct container has its cover already; only a new container needs one again (then through a link).
+ */
+async function openReelCover({ db, secrets, settings, cover, postId, tunnel, made, log }) {
+  const step = (putOnPage) => instagramCoverStep({ db, cover, postId, tunnel, putOnPage, log }).catch((err) => {
+    if (err.paused || err.details?.appStopping) throw err;
+    log(`Instagram cover left out (${err.message})`, null, 'warn');
+    return { coverUrl: null, note: `Your chosen cover could not be prepared (${String(err.message).slice(0, 120)}): set it in the Instagram app.`, release: () => {} };
+  });
+  const none = { coverUrl: null, note: null, release: () => {}, onPage: true };
+  let shown = made ? none : await step((files) => picturesOnPage({ db, secrets, settings, files, log }));
+  return {
+    url: () => shown.coverUrl,
+    note: () => shown.note,
+    isPagePhoto: () => Boolean(shown.onPage && shown.coverUrl),
+    release: () => shown.release(),
+    byLink: async () => {
+      if (!shown.onPage) return;
+      await shown.release();
+      shown = none;
+      shown = await step(null);
+    },
+  };
+}
+
 async function publishInstagram({ db, secrets, settings, post, pkg, render, cover, saveSession, log, heartbeat, tunnel = null }) {
   // Scope gate: the stored account must have the publish scope; read-only accounts were connected
   // before publishing was enabled or reconnected in export_only mode.
@@ -754,31 +792,47 @@ async function publishInstagram({ db, secrets, settings, post, pkg, render, cove
     const origin = publicBaseOrigin();
     publicUrl = shareUrl(origin, createShare(db, { filePath: render.video_path, postId: post.id }), render.video_path);
   }
-  // The cover never stops the video: if it cannot be prepared, the Reel goes with a note.
-  const { coverUrl, note: coverNote, release: endCoverLink } = await instagramCoverStep({ db, cover, postId: post.id, tunnel, log }).catch((err) => {
-    if (err.paused || err.details?.appStopping) throw err;
-    log(`Instagram cover left out (${err.message})`, null, 'warn');
-    return { coverUrl: null, note: `Your chosen cover could not be prepared (${String(err.message).slice(0, 120)}): set it in the Instagram app.`, release: () => {} };
-  });
+  let session = parseJson(post.upload_session_json, {});
+  const reelCover = await openReelCover({ db, secrets, settings, cover, postId: post.id, tunnel, made: isDirect(session), log });
   try {
-    const reel = (videoUrl, attempt = 1) => instagramPublish({
-      token: t.access_token, userId: t.user_id, version, filePath: render.video_path, settings, publicUrl: videoUrl, coverUrl,
+    const reel = (videoUrl, access = { token: t.access_token, userId: t.user_id, version }) => instagramPublish({
+      ...access, filePath: render.video_path, settings, publicUrl: videoUrl, coverUrl: reelCover.url(),
       meta: { caption: pkg.platforms.instagram.caption, isAiGenerated: pkg.platforms.instagram.isAiGenerated, trial: trialOf(post) },
       // The first link try follows a failed container creation, so nothing was saved in between. The automatic second
-      // try follows a container that ended in ERROR: it starts clean, never resuming that dead container.
-      state: attempt > 1 ? {} : parseJson(post.upload_session_json, {}),
-      onState: async (s) => { heartbeat(); saveSession(s); log(`Instagram: ${s.mediaId ? 'published' : s.uploaded ? 'uploaded, processing' : 'container created'}`); },
+      // try follows a container that ended in ERROR: it starts clean (`send`), never resuming that dead container.
+      state: session,
+      onState: async (s) => { heartbeat(); session = s; saveSession(s); log(`Instagram: ${s.mediaId ? 'published' : s.sendingAt ? 'publishing' : s.uploaded ? 'uploaded, processing' : 'container created'}`); },
       shouldAbort: abortCheck(db),
     });
+    // A picture Instagram could not fetch from the Page: nothing was made, so the same way is asked once more with a link.
+    const send = async (videoUrl, attempt, access) => {
+      if (attempt > 1) {
+        session = {};
+        await reelCover.byLink();
+      }
+      return reel(videoUrl, access).catch(async (err) => {
+        if (!reelCover.isPagePhoto() || session.containerId || !pictureNotTaken(err)) throw err;
+        log('Instagram could not fetch the cover from your Facebook Page: giving it through a link instead');
+        await reelCover.byLink();
+        return reel(videoUrl, access);
+      });
+    };
+    const keep = async (s) => { session = s; saveSession(s); };
+    const forget = async (s = null) => {
+      session = s ?? {};
+      setPost(db, post.id, { upload_session_json: s && JSON.stringify(s) });
+      await reelCover.byLink();
+    };
+    const direct = await directFirst({ db, secrets, settings, trial: trialOf(post), session, send: (access) => send(null, 1, access), current: () => session, keep, forget, log });
     // a link named on this PC goes as it is; otherwise the upload, and the temporary link if Instagram asks for one
-    const result = publicUrl ? await reel(publicUrl)
-      : await instagramWithVideoLink({ db, postId: post.id, filePath: render.video_path, tunnel, log, shouldAbort: abortCheck(db), publish: (url, attempt) => { if (url) log('Instagram asked for a public link to the video: sending it through the temporary link'); return reel(url, attempt); } });
-    return { remoteId: result.mediaId, containerId: result.state.containerId, url: result.permalink, state: 'published', note: instagramPublishNote({ configIssue: result.configIssue, coverNote }) };
+    const result = direct ?? (publicUrl ? await send(publicUrl)
+      : await instagramWithVideoLink({ db, postId: post.id, filePath: render.video_path, tunnel, log, shouldAbort: abortCheck(db), publish: (url, attempt) => { if (url) log('Instagram asked for a public link to the video: sending it through the temporary link'); return send(url, attempt); } }));
+    return { remoteId: result.mediaId, containerId: result.state.containerId, url: result.permalink, state: 'published', note: instagramPublishNote({ configIssue: result.configIssue, coverNote: reelCover.note() }) };
   } finally {
     try {
       revokeShares(db, post.id); // every link made for this post (video, cover) ends with the publish step
     } finally {
-      endCoverLink();            // …and so does a temporary link opened for the cover, whatever happens
+      await reelCover.release(); // …and so does a temporary link or a Page photo made for the cover, whatever happens
     }
   }
 }
@@ -879,10 +933,14 @@ export async function verifyScheduledPost({ db, secrets, settings, postId, log =
  * attempt row is written before any platform call, so a post without one never reached a platform; its own
  * creation is the bound then, which still never takes an older post.
  */
-const lookupFor = (db, post) => ({
-  sinceIso: db.get('SELECT MIN(started_at) AS at FROM publish_attempts WHERE post_id = ?', post.id)?.at ?? post.created_at ?? null,
-  exclude: new Set(db.all('SELECT remote_id FROM posts WHERE platform = ? AND id != ? AND remote_id IS NOT NULL', post.platform, post.id).map((r) => String(r.remote_id))),
-});
+const lookupFor = (db, post) => {
+  const others = db.all('SELECT remote_id, remote_url FROM posts WHERE platform = ? AND id != ? AND remote_id IS NOT NULL', post.platform, post.id);
+  return {
+    sinceIso: db.get('SELECT MIN(started_at) AS at FROM publish_attempts WHERE post_id = ?', post.id)?.at ?? post.created_at ?? null,
+    // The code in the link too: on graph.facebook.com the same Reel has another id than with the Instagram Login token.
+    exclude: new Set(others.flatMap((r) => [String(r.remote_id), shortcodeOf({ permalink: r.remote_url })]).filter(Boolean)),
+  };
+};
 
 const adoptedNote = (platform) => `This video was already on ${PLATFORM_NAMES[platform]} from the earlier try, so it was not uploaded again. A new cover or Trial Reel choice is not on that post: change it on ${PLATFORM_NAMES[platform]} if you need to.`;
 
@@ -898,7 +956,7 @@ async function settleEarlierUpload({ db, secrets, settings, post, pkg, log }) {
   const verdict = await checkEarlierUpload({ platform: post.platform, db, secrets, settings, earlier, caption: pkg.platforms.instagram?.caption, lookup: lookupFor(db, post) })
     .catch((err) => { throw doubt(`the earlier upload could not be checked (${err.message})`); });
   if (verdict.found) {
-    setPost(db, post.id, { upload_session_json: JSON.stringify(adoptedProgress(post.platform, earlier, verdict.found.remoteId)) });
+    setPost(db, post.id, { upload_session_json: JSON.stringify(adoptedProgress(post.platform, earlier, verdict.found)) });
     return { ...verdict.found, containerId: earlier.containerId, state: 'published', note: adoptedNote(post.platform) };
   }
   if (!verdict.notPublished) throw doubt(verdict.unsure);
@@ -927,12 +985,19 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
   db.run('INSERT INTO publish_attempts (post_id, attempt_no, started_at) VALUES (?, ?, ?)', postId, attemptNo, nowIso());
   const finishAttempt = (outcome, error = null, details = null) =>
     db.run('UPDATE publish_attempts SET finished_at = ?, outcome = ?, error = ?, details_json = ? WHERE post_id = ? AND attempt_no = ?', nowIso(), outcome, error, details ? JSON.stringify(details) : null, postId, attemptNo);
+  // One transaction: the post never waits for a reconciliation that was not queued.
+  const askPlatform = (why) => db.tx(() => {
+    setPost(db, postId, { state: 'needs_reconciliation', last_error: why, recovery_hint: 'Checking the platform for this upload before any retry.' });
+    finishAttempt('uncertain', why);
+    enqueue(db, { type: 'publish.reconcile', payload: { postId }, runAfter: new Date(Date.now() + 60_000).toISOString(), maxAttempts: RECONCILE_MAX_ATTEMPTS, idempotencyKey: `reconcile:${postId}:${attemptNo}` });
+    return { reconciling: true };
+  });
 
   try {
     // Before anything is sent: a nearly full disk waits and tries again (the retry path below), never fails half-way.
     // A post that only goes on with an upload already started needs no new room: its progress is already saved.
     const saved = readSession(post.upload_session_json);
-    if (saved && !Object.keys(saved).length) assertDiskSpace(paths.data, { minBytes: PUBLISH_MIN_FREE_BYTES, hint: PUBLISH_DISK_HINT, retryable: true });
+    if (saved && !Object.keys(saved).some((k) => k !== 'directRuns')) assertDiskSpace(paths.data, { minBytes: PUBLISH_MIN_FREE_BYTES, hint: PUBLISH_DISK_HINT, retryable: true });
     if (!saved) {
       const { hint, needsManualCheck: manual } = holdUnreadable(db, post);
       finishAttempt('held', hint);
@@ -940,6 +1005,7 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
       return { reconciling: true, needsManualCheck: manual };
     }
     const late = lateDecision(settings, post.scheduled_at);
+    if (!late.publish && mayBeLive(saved)) return askPlatform('The slot passed after an earlier try that may have made this Reel live: Instagram is asked first.');
     if (!late.publish) {
       // The cause on record (miss-reason.js): a retry's own error, a sleep, a job in the way, a revoked approval.
       const { code: missCode, text: why } = missReason(db, { job, post });
@@ -1067,15 +1133,7 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
       log(`${post.platform}: offline (${err.message}); trying again at ${retryAt}`, null, 'warn');
       return { offline: true, retryAt };
     }
-    if (err.details?.uncertain) {
-      // One transaction: the post never waits for a reconciliation that was not queued.
-      db.tx(() => {
-        setPost(db, postId, { state: 'needs_reconciliation', last_error: err.message, recovery_hint: 'Checking the platform for this upload before any retry.' });
-        finishAttempt('uncertain', err.message);
-        enqueue(db, { type: 'publish.reconcile', payload: { postId }, runAfter: new Date(Date.now() + 60_000).toISOString(), maxAttempts: RECONCILE_MAX_ATTEMPTS, idempotencyKey: `reconcile:${postId}:${attemptNo}` });
-      });
-      return { reconciling: true };
-    }
+    if (err.details?.uncertain) return askPlatform(err.message);
     // A Trial Reel Instagram refused for this account: remember it so the publish dialog stops
     // offering Trial Reel. Only for the trialRefused detail — rate-limit, token and network
     // errors are not a sign that the account is permanently ineligible. A refused post is never
@@ -1148,7 +1206,8 @@ export function nothingOnPlatform({ db, settings, post, why, log = () => {}, now
     const msg = `${why} Nothing is on the platform, so it is published ${ahead ? 'at its planned time' : 'again now'} (no duplicate possible).`;
     // One transaction, and one job per publish attempt: a reconciliation run again after a crash finds the same job.
     db.tx(() => {
-      setPost(db, post.id, { state: 'scheduled', upload_session_json: null, last_error: null, recovery_hint: msg });
+      const { directRuns } = readSession(post.upload_session_json) ?? {}; // outlives the look-up: see directFirst
+      setPost(db, post.id, { state: 'scheduled', upload_session_json: directRuns ? JSON.stringify({ directRuns }) : null, last_error: null, recovery_hint: msg });
       enqueue(db, { type: 'publish.post', payload: { postId: post.id }, runAfter: ahead ? post.scheduled_at : null, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${post.id}:nothing-found:${post.attempts}`, allowRepeat: true });
       if (ahead) followPlannedPost(db, post, msg);
     });
@@ -1194,12 +1253,30 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
   const youtubeState = (st) => youtubeOutcome(st, { requestedPublishAt: session.publishAt });
   const resume = (why) => {
     if (lookOnly) return waitForHim(`${why} Nothing was sent now. Press Try again if you want it to go on.`, { resumable: true });
+    // Its publish request went out before and is still not answered clearly: each resume may send it again, so they are counted.
+    const tries = mayBeLive(session) ? (session.tries ?? 1) + 1 : null;
+    if (tries > UNCLEAR_TRIES) {
+      const hint = `The app tried to publish this Reel three times and Instagram never clearly confirmed it, so the app stopped: nothing more is sent by itself. ${waysOut('Instagram', 'Reel')}`;
+      waitForOwner(hint);
+      log(hint, null, 'warn');
+      return { state: 'needs_reconciliation', needsManualCheck: true };
+    }
     // A time still ahead is kept: the upload goes on then, not now.
     const ahead = new Date(post.scheduled_at).getTime() > Date.now();
+    // Asked because its slot passed (see publishPost): not live, so it is a missed slot like any other.
+    if (mayBeLive(session) && !lateDecision(settings, post.scheduled_at).publish) {
+      const msg = 'It missed its slot, and it is not on Instagram: not published automatically.';
+      setPost(db, postId, { state: 'missed', last_error: msg, recovery_hint: 'Reschedule it or publish now from the Studio: it goes on with the same upload, so there is no second one.' });
+      settleVideoState(db, post.content_id, msg);
+      log(msg, null, 'warn');
+      return { state: 'missed' };
+    }
     const hint = ahead ? `${why} It goes on at its planned time.` : why;
+    // It goes on by itself, so it no longer waits for his check: an old mark would offer him Try again after the next lost answer.
+    const { needsManualCheck: waited, ...goesOn } = session ?? {};
     // One transaction, and one job per publish attempt (a reconciliation run again after a crash finds the same job).
     db.tx(() => {
-      setPost(db, postId, { state: 'scheduled', scheduled_at: ahead ? post.scheduled_at : nowIso(), last_error: null, recovery_hint: hint });
+      setPost(db, postId, { state: 'scheduled', scheduled_at: ahead ? post.scheduled_at : nowIso(), last_error: null, recovery_hint: hint, ...(tries || waited ? { upload_session_json: JSON.stringify({ ...goesOn, ...(tries ? { tries } : {}) }) } : {}) });
       enqueue(db, { type: 'publish.post', payload: { postId }, runAfter: ahead ? post.scheduled_at : null, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${postId}:resume:${post.attempts}`, allowRepeat: true });
       if (ahead) followPlannedPost(db, post, hint);
     });
@@ -1227,7 +1304,7 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
     const verdict = await checkEarlierUpload({ platform: post.platform, db, secrets, settings, earlier: session.earlier, caption: pkg.platforms.instagram?.caption, lookup })
       .catch((err) => { waitForOwner(hint); throw err; }); // the job still fails (and retries): a later check can settle it
     if (verdict.found) {
-      setPost(db, postId, { upload_session_json: JSON.stringify(adoptedProgress(post.platform, session.earlier, verdict.found.remoteId)) });
+      setPost(db, postId, { upload_session_json: JSON.stringify(adoptedProgress(post.platform, session.earlier, verdict.found)) });
       return markPublished(verdict.found.remoteId, verdict.found.url, { state: 'published', note: adoptedNote(post.platform) });
     }
     if (verdict.notPublished) return safeToRetry('Reconciliation: the earlier upload was not published.');
@@ -1275,21 +1352,21 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
     return safeToRetry('Reconciliation: no matching Reel exists on the Page.');
   }
 
-  const t = await instagramToken({ db, secrets });
-  const version = settings.publishing.instagram.graphVersion;
-  if (session.mediaId) {
-    const m = await instagramMedia({ token: t.access_token, version, mediaId: session.mediaId });
-    return markPublished(session.mediaId, m.permalink);
-  }
-  if (session.containerId) {
-    const st = await instagramContainerStatus({ token: t.access_token, version, containerId: session.containerId });
+  // A Reel sent the direct way is asked about there. Without that Page any more (or when Meta refuses its token), only the
+  // account itself can be looked at.
+  const access = await accessFor({ db, secrets, settings, session });
+  const foundReel = async (m, by = access) => markPublished(await idForInstagramLogin({ db, secrets, settings, access: by, media: m, log }), m.permalink);
+  const live = access && session.mediaId ? await askDirect(session, instagramMedia({ ...access, mediaId: session.mediaId })) : null;
+  if (live) return foundReel({ ...live, id: session.mediaId });
+  const st = access && session.containerId && !session.mediaId ? await askDirect(session, instagramContainerStatus({ ...access, containerId: session.containerId })) : null;
+  if (st) {
     if (st.code === 'PUBLISHED') {
       // The container reports PUBLISHED — the Reel is on Instagram. A caption search that finds nothing, or fails, is not
       // proof it is missing: clearing the session and re-uploading would create a duplicate public post.
       const hint = `Instagram says this Reel was published, but the app could not find it on your account. ${waysOut('Instagram', 'Reel')}`;
-      const found = await instagramFindRecent({ token: t.access_token, version, userId: t.user_id, caption: pkg.platforms.instagram.caption, ...lookup })
+      const found = await instagramFindRecent({ ...access, caption: pkg.platforms.instagram.caption, ...lookup })
         .catch((err) => { waitForOwner(hint); throw err; }); // the job still fails (and retries): a later search can settle it
-      if (found) return markPublished(found.id, found.permalink);
+      if (found) return foundReel(found);
       waitForOwner(hint);
       log('Instagram: container PUBLISHED but Reel not found by caption — needs manual check', null, 'warn');
       return { state: 'needs_reconciliation', needsManualCheck: true };
@@ -1297,8 +1374,19 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
     if (st.code === 'FINISHED' || (st.code === 'IN_PROGRESS' && session.uploaded)) return resume('Container ready on Instagram — continuing to the publish step.');
     if (st.code === 'IN_PROGRESS' && !session.uploaded) return resume('Container exists but the video was not uploaded — re-sending the video to the same container.');
   }
-  const found = await instagramFindRecent({ token: t.access_token, version, userId: t.user_id, caption: pkg.platforms.instagram.caption, ...lookup });
-  if (found) return markPublished(found.id, found.permalink);
+  const unanswered = isDirect(session) && !st;
+  // Its publish request went out: a fresh upload is only his choice, also when Meta calls the container expired or failed.
+  const hint = `This Reel was sent to Instagram, but ${unanswered ? 'your Facebook Page, which it went through, cannot be asked about it any more' : 'its upload has ended there without a clear answer'}, and the app could not find it on your account. ${waysOut('Instagram', 'Reel')}`;
+  const search = async () => {
+    const by = unanswered ? await accessFor({ db, secrets, settings, session: {} }) : access;
+    return { by, reel: await instagramFindRecent({ ...by, caption: pkg.platforms.instagram.caption, ...lookup }) };
+  };
+  const found = await search().catch((err) => { if (mayBeLive(session)) waitForOwner(hint); throw err; });
+  if (found.reel) return foundReel(found.reel, found.by);
+  if (mayBeLive(session)) {
+    waitForOwner(hint);
+    return { state: 'needs_reconciliation', needsManualCheck: true };
+  }
   return safeToRetry('Reconciliation: no matching Reel exists on the account.');
 }
 

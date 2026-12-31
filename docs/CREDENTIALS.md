@@ -98,14 +98,30 @@ Know before you rely on it:
 2. The same Meta app (developers.facebook.com/apps → your app) → *Use cases* → **Add use case** → *Manage everything
    on your Page*. In its permissions make sure these are added: `pages_show_list`, `pages_read_engagement`,
    `pages_manage_posts`, `pages_manage_engagement`, `read_insights`. Development mode is enough for your own Page.
+   For Instagram Reels without a temporary link (next section) also add `instagram_basic` and `instagram_content_publish`.
 3. *App settings → Basic*: copy the **App ID** and **App secret** into Setup → Secrets → *Facebook app ID* /
    *Facebook app secret* (the Facebook ones, not the Instagram app ID/secret).
 4. developers.facebook.com/tools/explorer → *Meta App*: your app → *User or Page*: **Get User Access Token** → tick
-   the five permissions → *Generate Access Token* → when Facebook asks, allow your Page → copy the token.
+   the permissions of step 2 → *Generate Access Token* → when Facebook asks, allow your Page → copy the token.
 5. App → Publishing → Facebook Page → **Paste a token** (never paste it in a chat). The app turns it into a Page token
    that does not expire; with several Pages it asks which one.
 6. Setup → Publishing → Platforms: add `facebook` so videos can go to the Page too. Image posts get a
    *Publish to Facebook* button on their page once the Page is connected and the mode is *publish_approved*.
+
+### Instagram Reels straight to Meta (once, optional)
+
+Meta takes a Reel as a file, with no public link, only through the Facebook Page. Without these steps everything works as
+before (Reels go through a temporary Cloudflare link).
+
+1. **Link the accounts:** facebook.com → your Page → *Settings → Linked accounts → Instagram* → connect the same Instagram
+   account the app is connected to. (On the phone: Instagram → *Edit profile → Page*.)
+2. **Allow it in the Meta app** (the one whose App ID is saved as *Facebook app ID*): developers.facebook.com/apps → your app →
+   *Use cases*. If `instagram_basic` and `instagram_content_publish` are not offered yet, add the Instagram use case and
+   choose the set-up **with Facebook login**, then add the two permissions.
+3. **Make a new token** (step 4 above) with `instagram_basic` and `instagram_content_publish` ticked as well. When Facebook asks,
+   allow your Page **and** your Instagram account. Paste the token in the app as in step 5.
+4. Settings → Accounts → Facebook Page now says *Instagram Reels go straight to Meta, no temporary link needed*. If it does not,
+   the same line says what is missing.
 
 To disconnect: Publishing → Facebook → Disconnect (deletes the token on this PC); to remove the app's access fully:
 Facebook → Settings → Business integrations.
