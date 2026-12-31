@@ -4,6 +4,7 @@ import { html } from '../../core/html.js';
 import { settings as W } from '../../strings/en.settings.js';
 import { captionStyle } from '../edit/cap.model.js';
 import { captionSpot, sampleView } from '../edit/cap.sample.js';
+import { withCaptionLook } from '../edit/capfx/new-video.js';
 import { createMeasure } from '../edit/cap.stage.js';
 import { colourSample, coloursNow } from './colour.sample.js';
 import { valueNow } from './settings.model.js';
@@ -17,7 +18,7 @@ export const captionsNow = (store) => ({ ...store.baselineValue(AT), ...Object.f
 export function sampleMarkup(captions, measure) {
   if (captions.style === 'kinetic') return html`<p class="set-hint">${W.sample.moves}</p>`;
   const settings = { production: { captions } };
-  const look = captionStyle(null, settings);
+  const look = captionStyle(withCaptionLook({}, settings, { isNew: true }), settings); // as a new video will have them
   const words = W.sample.words.split(' ').slice(0, look.maxWords).map((text) => ({ text }));
   return html`<figure class="set-sample"><figcaption class="set-hint">${W.sample.title}</figcaption>${sampleView({ words, look, spot: captionSpot(null, settings), measure })}</figure>`;
 }

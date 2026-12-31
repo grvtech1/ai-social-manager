@@ -12,7 +12,7 @@ const store = (edits = {}) => {
   return s;
 };
 const draw = (edits) => String(sampleMarkup(captionsNow(store(edits))));
-const said = (markup) => [...markup.matchAll(/<tspan[^>]*>([^<]*)/g)].map((m) => m[1].trim()).join(' ');
+const said = (markup) => [...markup.matchAll(/<(?:tspan|text)[^>]*>([^<]+)/g)].map((m) => m[1].trim()).join(' ');
 
 test('the sample follows the size and the number of words that were chosen, not only what is saved', () => {
   const first = W.sample.words.split(' ');
@@ -31,3 +31,10 @@ test('word by word moves: a line says so, and no still picture is shown for it',
 });
 
 test('it promises no more than it shows', () => { assert.match(W.sample.title, /roughly/); });
+
+test('a new video starts with the paper strip, so the sample shows it; a choice of his own is shown instead', () => {
+  const PAPER = /#FBF6E9/;
+  assert.match(draw(), PAPER);
+  assert.doesNotMatch(String(sampleMarkup({ ...SAVED, highlightStyle: 'box' })), PAPER);
+  assert.doesNotMatch(draw({ highlightWord: false }), PAPER);
+});

@@ -22,7 +22,7 @@ export const ROLE_DELIVERY = Object.freeze({
 
 // Strongest first. English "not" is left out: it sits inside error names ("module not found"),
 // where it is not the point of the sentence.
-const STRESS_TIERS = [
+export const STRESS_TIERS = [
   ['mat', 'nahi', 'nahin', 'kabhi', 'galat', 'never', 'wrong', 'stop'],
   ['sirf', 'bas', 'only', 'pehle', 'first', 'isi', 'usi', 'yahi', 'wahi', 'khud', 'asli', 'sahi', 'right', 'zaroor', 'pakka', 'bilkul', 'gayab', 'free', 'before'],
   ['ek', 'do', 'teen', 'chaar', 'paanch', 'dus'],

@@ -1,7 +1,7 @@
 // "Keep this look and sound": the wiring of keep.view.js. The kept looks are read once when the screen opens; using one is an editor command (Undo takes it back).
 import { fmt } from '../../strings/en.js';
 import { CS } from '../../strings/en.capsound.js';
-import { hasOwn, keepView, keptOf, nameProblem, newestOf, offerView, useKept } from './keep.view.js';
+import { choseOwn, hasOwn, keepView, keptOf, nameProblem, newestOf, offerView, useKept } from './keep.view.js';
 
 const LIST = '/api/editor/presets';
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
@@ -48,7 +48,7 @@ export function createKeep({ api, state, press, redraw, tell, name, focus, signa
       },
     }),
     start: () => read().then(() => { if (!signal.aborted) redraw(); }).catch(() => {}), // none on offer then; the panel works without them
-    offer: () => { const best = locked() || hasOwn(state().s.pkg) ? null : newestOf(presets); return best ? offerView(best) : ''; },
+    offer: () => { const best = locked() || choseOwn(state().s.pkg) ? null : newestOf(presets); return best ? offerView(best) : ''; },
     view: () => keepView({ presets, own: hasOwn(state().s.pkg), naming, say, locked: locked() }),
     /** Enter saves and Escape puts the name field away. */
     key(ev) {

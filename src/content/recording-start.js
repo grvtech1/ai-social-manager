@@ -5,6 +5,7 @@
 // from files he filmed (its package says firstEdit 'all'), the lines are the first edit of every take
 // (src/edit/first-edit.js), and the free AI is asked what each sentence means before them.
 import { addVersion, createContentItem, currentVersion, getItem } from './store.js';
+import { withCaptionLook } from '../../public/v5/features/edit/capfx/new-video.js';
 import { LOCKED, editablePackage } from './presenter-actions.js';
 import { finishedReelOf } from './finished-reel.js';
 import { isBeingMade } from './making.js';
@@ -34,7 +35,7 @@ const NO_WORDS = 'Your recording has no words yet: transcribe it first';
 /** A new recording-first video: { contentId, versionId }. `firstEdit` 'all': made from files he filmed, so edited from all of them. */
 export function createRecording(db, settings, { title = null, language = 'hinglish', firstEdit = null } = {}) {
   const name = String(title ?? '').trim() || `My recording, ${nowIso().slice(0, 10)}`;
-  const pkg = placeholderPackage({ title: name, language, settings, firstEdit });
+  const pkg = withCaptionLook(placeholderPackage({ title: name, language, settings, firstEdit }), settings, { isNew: true });
   return db.tx(() => {
     const item = createContentItem(db, { title: pkg.topic.title, series: (seriesWithoutLength(settings.series) ?? settings.series?.[0])?.id ?? DEFAULT_SERIES, pillar: pkg.topic.pillar, language, platforms: settings.publishing?.platforms });
     const version = addVersion(db, item.id, pkg, { createdBy: 'owner', note: 'A new video from your recording', actor: 'owner' });

@@ -5,6 +5,7 @@ import { PRIVACY } from '../ai/egress-guard.js';
 import { visualSchema, BEAT_KINDS, CLAIM_TYPES, cueWords } from '../content/package-schema.js';
 import { measuredPace } from '../content/pace.js';
 import { addVersion, currentVersion, getItem, getVersion } from '../content/store.js';
+import { withCaptionLook } from '../../public/v5/features/edit/capfx/new-video.js';
 import { keepOwnerHook } from '../content/hook-choice.js';
 import { applyPresenter, presenterMode, withDisclosures } from '../content/presenter.js';
 import { getIdea } from '../research/ideas.js';
@@ -393,7 +394,8 @@ export async function scriptContent({ db, secrets, settings, contentId, jobId = 
     pkg = kept;
     swap = null;
   }
-  const version = addVersion(db, contentId, finishPackage(db, settings, ctx, pkg), { createdBy, note: instructions ? `Regenerated: ${truncate(instructions, 120)}` : 'Script drafted', actor });
+  const stored = withCaptionLook(finishPackage(db, settings, ctx, pkg), settings, { isNew: !item.current_version_id, prior });
+  const version = addVersion(db, contentId, stored, { createdBy, note: instructions ? `Regenerated: ${truncate(instructions, 120)}` : 'Script drafted', actor });
   // Advisory: the note on the Script screen ("the AI picked this hook") and its Undo. A failure here never blocks the script.
   try {
     recordHookPick(db, { contentId, versionId: version.id, pkg: version.package, swap });

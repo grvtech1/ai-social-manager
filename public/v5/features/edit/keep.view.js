@@ -2,6 +2,7 @@
 import { html } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
 import { CS } from '../../strings/en.capsound.js';
+import { isStartingLook } from './capfx/new-video.js';
 
 const drop = (track, names) => Object.fromEntries(Object.entries(track ?? {}).filter(([k, v]) => !names.includes(k) && v !== undefined));
 /** The captions' look, the fades and levels and the card style of a video; never its words, its caption times or its tune. */
@@ -12,6 +13,11 @@ export function keptOf(pkg) {
 }
 /** Has this video a look or sound of its own already? */
 export const hasOwn = (pkg) => Object.keys(keptOf(pkg).settings).length > 0;
+/** As hasOwn, but the look every new video starts with (capfx/new-video.js) is not one he gave it: what he kept is still offered. */
+export function choseOwn(pkg) {
+  const { captions, ...rest } = keptOf(pkg).settings;
+  return Object.keys(rest).length > 0 || Boolean(captions && !isStartingLook(captions));
+}
 export const useKept = (preset) => ({ type: 'preset.apply', editSettings: preset.settings, ...(preset.cardStyle ? { cardStyle: preset.cardStyle } : {}) });
 /** The one he kept last. */
 export const newestOf = (presets) => [...presets].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0] ?? null;
