@@ -47,7 +47,9 @@ test('Short and Full on Edit, one press apart', { skip: skip || (!locateFfmpeg()
       t.diagnostic(`${width}: ${JSON.stringify(seen)}`);
       assert.deepEqual({ low: seen.low >= (width < 600 ? 44 : 40), row: seen.row, black: seen.black }, { low: true, row: true, black: 1 });
       const writes = app.writes.length;
+      await page.evalJs('(() => { const v = document.querySelector("#e-video"); const pause = v.pause; v.stops = 0; Object.defineProperty(v, "paused", { configurable: true, get: () => false }); v.pause = () => { v.stops += 1; delete v.paused; delete v.pause; pause.call(v); }; })()');
       await click(page, '[data-first="compare"]');
+      assert.ok(await page.evalJs('document.querySelector("#e-video").stops') > 0, 'the video does not go on behind the window');
       const visible = () => page.evalJs('document.querySelectorAll(".fc-row:not([hidden])").length');
       assert.equal(await visible(), all);
       assert.equal(await page.evalJs('document.querySelectorAll(".fc-label strong").length'), 1);
