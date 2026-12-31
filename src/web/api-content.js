@@ -325,7 +325,10 @@ export function registerContent(router, ctx) {
     ok(res, items.map((c) => (steps.has(c.id) ? { ...c, aie_step: steps.get(c.id) } : c)));
   });
   // Set aside / bring back: his press only; nothing about the videos themselves changes (src/content/set-aside.js).
-  router.post('/api/set-aside', async (req, res) => ok(res, setAside(db, (await readJson(req)).ids)));
+  router.post('/api/set-aside', async (req, res) => {
+    const body = await readJson(req);
+    ok(res, setAside(db, body.ids, body.planned)); // planned: the plan dates his page showed
+  });
   router.post('/api/bring-back', async (req, res) => ok(res, bringBack(db, (await readJson(req)).ids)));
   // What leaves this laptop when a take is saved for this video (the Record screen says it before he presses Use this take). Read only.
   router.get('/api/content/:id/record-truth', async (req, res, { id }) => {

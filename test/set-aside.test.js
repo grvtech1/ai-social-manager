@@ -10,6 +10,9 @@ import { newId, nowIso } from '../src/core/util.js';
 import { createRouter, fail, send } from '../src/web/http.js';
 import { registerContent } from '../src/web/api-content.js';
 import { asideOf, setAside, bringBack } from '../src/content/set-aside.js';
+import { createTelegramService } from '../src/notify/telegram.js';
+
+const LATER = '2099-01-01T00:00:00.000Z';
 
 const LONG_AGO = '2026-10-01T10:00:00.000Z';
 const NOW = new Date('2026-12-31T10:00:00.000Z');
@@ -32,7 +35,7 @@ test('set aside and brought back: the piece itself is never changed', () => {
   file(db, id, 'take_video', LONG_AGO);
   const before = rowOf(db, id);
   assert.equal(at(db, id), null, 'nothing is aside without his press');
-  setAside(db, [id]);
+  setAside(db, [id], { [id]: '2026-10-05' }); // the row showed its old plan date
   assert.ok(at(db, id));
   assert.deepEqual(rowOf(db, id), before);
   bringBack(db, [id]);
@@ -73,6 +76,43 @@ test('a saved change in Edit and a job that failed after the press count as some
   assert.equal(of(db, undone).old, true, 'every change undone: nothing saved');
 });
 
+test('anything that happened after his press ends the mark for good, also when it goes away again', () => {
+  const db = freshDb('aside-over');
+  db.run('PRAGMA foreign_keys = OFF');
+  const post = (id, contentId, state, when) => db.run("INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, created_at, updated_at) VALUES (?, ?, 'youtube', 'v1', 'a', ?, 'auto', ?, ?)", id, contentId, state, when, when);
+  const run = (type, payload, status, key = null) => db.run('INSERT INTO jobs (id, type, status, payload_json, run_after, created_at, updated_at, idempotency_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', newId('job'), type, status, JSON.stringify(payload), LATER, LATER, LATER, key);
+  const [rendered, cancelled, dated, retried, quiet, looked] = Array.from({ length: 6 }, () => piece(db));
+  post('p_old', retried, 'failed', LONG_AGO);
+  setAside(db, [rendered, cancelled, dated, retried, quiet, looked]);
+
+  db.run("INSERT INTO renders (id, content_id, version_id, status, created_at) VALUES ('r9', ?, 'v1', 'succeeded', ?)", rendered, LATER);
+  post('p2', cancelled, 'cancelled', LATER); // a schedule that was cancelled
+  db.run("UPDATE content_items SET scheduled_at = '2099-01-20T09:00:00.000Z' WHERE id = ?", dated);
+  run('publish.post', { postId: 'p_old' }, 'failed'); // a retried post names no video, only the post
+  run('content.qc', { contentId: looked }, 'succeeded', 'qc:looked:x'); // the app's own re-check is not activity
+
+  for (const id of [rendered, cancelled, dated, retried]) assert.equal(at(db, id), null, id);
+  assert.ok(at(db, quiet), 'nothing happened: still aside');
+  assert.ok(at(db, looked));
+
+  db.run("DELETE FROM renders WHERE id = 'r9'");
+  db.run("DELETE FROM posts WHERE id = 'p2'");
+  db.run('UPDATE content_items SET scheduled_at = NULL WHERE id = ?', dated);
+  db.run("DELETE FROM jobs WHERE type = 'publish.post'");
+  for (const id of [rendered, cancelled, dated, retried]) assert.equal(at(db, id), null, `${id} does not go back into hiding`);
+});
+
+test('a cloud run counts as busy, and a plan date his page did not show refuses the press', () => {
+  const db = freshDb('aside-press');
+  const [cloudy, dated] = [piece(db), piece(db, { scheduledAt: '2027-01-09T09:00:00.000Z' })];
+  db.run("INSERT INTO cloud_batches (id, provider, status, content_ids_json, created_at, updated_at) VALUES ('b1', 'kaggle', 'running', ?, ?, ?)", JSON.stringify([cloudy]), nowIso(), nowIso());
+  assert.equal(of(db, cloudy).canSetAside, false);
+  assert.throws(() => setAside(db, [cloudy]), (e) => e.code === 'conflict');
+  assert.throws(() => setAside(db, [dated]), (e) => e.code === 'conflict', 'an old tab: it showed no date');
+  setAside(db, [dated], { [dated]: '2027-01-09' });
+  assert.ok(at(db, dated));
+});
+
 test('refused, all or none: a running job, a posted or a published piece, an unknown id, an empty list', () => {
   const db = freshDb('aside-no');
   const [fine, busy, out, posted] = [piece(db), piece(db), piece(db, { state: 'published' }), piece(db, { state: 'approved' })];
@@ -105,6 +145,24 @@ test('what stands on a piece is said, and only untouched pieces with nothing ahe
   assert.equal(of(db, fresh).old, false);
   assert.deepEqual([of(db, newFile).old, of(db, newFile).recording], [false, true]);
   assert.equal(of(db, ready).ready, true);
+});
+
+test('the Telegram counts and queue leave set-aside videos out, as Home does', async () => {
+  const db = freshDb('aside-telegram');
+  const [, gone] = [piece(db, { state: 'review_required' }), piece(db, { state: 'review_required' })];
+  setAside(db, [gone]);
+  const sent = [];
+  const tg = createTelegramService({
+    db, secrets: { has: () => true, get: async () => '123456:ABC' }, getSettings: () => settingsFor(db), log: { info() {}, warn() {}, error() {} },
+    client: { call: async (method, params = {}) => { sent.push(params.text); return method === 'getMe' ? { username: 'my_test_bot' } : { message_id: 1 }; } },
+  });
+  const { pairing } = await tg.pair();
+  const say = (text) => tg.handleUpdate({ update_id: 1, message: { chat: { id: 111, type: 'private' }, text } });
+  await say(`/start ${pairing.code}`);
+  await say('/status');
+  assert.match(sent.at(-1), /In review: 1 /);
+  await say('/queue');
+  assert.match(sent.at(-1), /^1 waiting for review/);
 });
 
 // ── the routes ───────────────────────────────────────────────────────────────
