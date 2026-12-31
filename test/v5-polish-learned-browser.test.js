@@ -123,7 +123,7 @@ test('What the app learned: a question pressed, kept and stopped; the folded par
   const lengths = await textOf(page, '.ask-slip');
   assert.match(lengths, /Longer videos always lose a larger share, so this counts views\./);
   assert.match(lengths, /watched \d+ s on average/);
-  assert.match(lengths, /No clear difference yet\./, 'YouTube: the views do not go with the length');
+  assert.match(lengths, /Too early to tell: the two sides are not clearly apart yet\./, 'YouTube: the views do not go with the length');
   assert.match(lengths, /\d+ s or longer is ahead so far/, 'Instagram: the longer ones are seen more');
   await press('[data-act="ask-keep"]');
   await said('Kept.');

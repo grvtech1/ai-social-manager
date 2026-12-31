@@ -104,10 +104,10 @@ test('too few videos per kind: no comparison, and the sample size is printed', (
   assert.doesNotMatch(s.lesson.text, /\(n |\bn \d/);
 });
 
-test('two kinds with overlapping middle halves give a hint, not a rule, with how many videos each typical value is from', () => {
+test('two kinds with overlapping middle halves say it is too early to tell, with how many videos each typical value is from', () => {
   const s = build([...many(5, 'face', 1000, 100), ...many(5, 'ai', 900, 100)]);
   assert.equal(s.lesson.kind, 'hint');
-  assert.match(s.lesson.text, /hint, not a rule/);
+  assert.match(s.lesson.text, /too early to tell which does better/);
   assert.match(s.lesson.text, /Your face/);
   assert.match(s.lesson.text, /AI voice/);
   assert.equal([...s.lesson.text.matchAll(/\(5 videos\)/g)].length, 2, 'the number of videos is printed for each kind');
