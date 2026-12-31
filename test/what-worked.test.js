@@ -3,7 +3,7 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addVideo, appFor, at, face, voice } from './results-helpers.js';
+import { addVideo, appFor, at, face, statements, voice } from './results-helpers.js';
 import { QUESTIONS } from '../src/learning/own-questions.js';
 import { workedLine } from '../public/v5/features/ideas/worked.model.js';
 import { workedView } from '../public/v5/features/ideas/frame.view.js';
@@ -77,4 +77,10 @@ test('the screen asks with one reading call, answered as the questions are, and 
   assert.deepEqual(row(), before, 'nothing was written');
   assert.equal(workedLine(answers).text, 'On YouTube your own camera videos were seen more: 284 views against 34 (8 and 10 videos).');
   assert.deepEqual(answers, await app.get('/api/learning/questions'));
+
+  // The read takes a second on a long history and the server does one thing at a time: the same numbers are not worked out twice.
+  const looks = () => statements(app.db, () => app.get('/api/learning/worked'));
+  assert.equal(await looks(), 1, 'only the look whether anything changed');
+  made(face, [999]);
+  assert.ok(await looks() > 1, 'a new number is read');
 });
