@@ -48,7 +48,7 @@ export function compareCuts(doc, plan, model, signal, see) {
       lines.forEach((b, i) => { b.hidden = choice !== '0' && rows[i].removed !== (choice === '2'); });
       dialog.querySelector('.fc-list').scrollTop = 0;
     }
-    const line = ev.detail < 2 && ev.target.closest('[data-row-at]'); // the second click of the double click that opened it is no choice
+    const line = ev.target.closest('[data-row-at]');
     if (line) {
       close();
       see(rows[line.dataset.rowAt].id);
