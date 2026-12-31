@@ -797,6 +797,30 @@ test('risoFileJob: DISCLOSURE_FLAGS.syntheticVoice=false → refused (item 4)', 
 
 // ---- Item 9: ASK_AGAIN_ONLY must have a riso.file retry message ----
 
+test('risoFileJob: saved again after its film was deleted from the computer, the reel comes in as a new video', async (t) => {
+  ensureDataDirs();
+  const base = tmpDir(t);
+  const { reelsRoot, reelDir, reelRel } = setupReelFolder(base);
+  makeTestMp4(path.join(reelDir, 'app'));
+  const db = freshDb('job-film-gone');
+  updateSettings(db, { risoReels: { enabled: true } }, 'test');
+  const episode = insertEpisode(db, { reelRel, series: 'Test Series', number: 1, title: 'Test Episode', manifestSha: 'sha_test' });
+  const ctx = { db, paths, getSettings: () => getSettings(db), appMods: makeAppMods(), log: () => {} };
+  const go = (mode) => risoFileJob({ episodeId: episode.id, mode }, ctx, { _reelsRoot: reelsRoot });
+  const film = (r) => db.get('SELECT video_path AS f FROM renders WHERE id = ?', r.renderId).f;
+
+  await go('dry');
+  const first = await go('save');
+  assert.equal((await go('save')).renderId, first.renderId, 'with its film here a second save is the same video');
+  fs.unlinkSync(film(first));
+  await go('dry');
+  const again = await go('save');
+  assert.notEqual(again.contentId, first.contentId);
+  assert.equal(fs.existsSync(film(again)), true);
+  assert.equal(db.get('SELECT content_id AS id FROM riso_episodes WHERE id = ?', episode.id).id, again.contentId, 'the reel points at the video that has its film');
+  assert.equal((await go('save')).renderId, again.renderId);
+});
+
 test('queue: riso.file has an ASK_AGAIN_ONLY retry message (item 9)', async () => {
   const { ASK_AGAIN_ONLY } = await import('../src/jobs/queue.js');
   assert.ok(

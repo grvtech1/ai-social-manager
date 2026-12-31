@@ -21,6 +21,9 @@ export function markFilm(dir, name, at) {
   fs.writeFileSync(path.join(dir, MARKER), JSON.stringify(Object.fromEntries(at === null ? rest : [...rest, [name, at]])));
 }
 
+/** Is the film of a render still on this computer? A stored path is not trusted: a network address is never opened. */
+export const filmIsHere = (file) => Boolean(file) && !isNetworkPath(file) && fs.existsSync(file);
+
 /** When he deleted this render's film; null while the file is there, or when it went some other way. */
 export function filmDeletedAt(render) {
   const { dir, video_path: video } = render ?? {};

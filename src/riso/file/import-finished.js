@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { runAllGuards } from './guards.js';
+import { filmIsHere } from '../../media/film-gone.js';
 
 // States from which a new version cannot bring the item back to review.
 // Must match src/content/reels-render.js NOT_IMPORTABLE and import-finished.mjs.
@@ -209,7 +210,7 @@ export async function runImport(spec, { db, paths, appMods, mode = 'dry', log = 
     const saved = db.all(
       "SELECT id, content_id, version_id, video_path FROM renders WHERE fingerprint = ? AND status = 'succeeded'",
       fingerprint,
-    ).find((r) => r.video_path && fs.existsSync(r.video_path));
+    ).find((r) => filmIsHere(r.video_path));
     return saved ? { contentId: saved.content_id, versionId: saved.version_id, renderId: saved.id, replayed: true } : null;
   };
 
