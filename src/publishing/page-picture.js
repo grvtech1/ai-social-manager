@@ -22,12 +22,34 @@ const storePhotos = (db, photos) => db.run(
   PHOTOS_KEY, JSON.stringify(photos), nowIso(),
 );
 
-/** Deletes one photo made here and forgets it; one that is gone already is forgotten too. Never an error. */
+const noSuchPhoto = (err) => err.details?.graphSubcode === 33;
+
+/**
+ * Meta gives one answer (subcode 33) for a photo that is gone and for one it may not delete, so the photo is asked for: only when
+ * it is not shown either is it gone. (A token that may not even read it looks the same; that cannot be told apart.)
+ */
+async function deleteOrGone(photo) {
+  await facebookDeletePhoto(photo).catch(async (err) => {
+    if (!noSuchPhoto(err)) throw err;
+    const shown = await facebookPhotoImage(photo).then(() => true, (readErr) => { if (noSuchPhoto(readErr)) return false; throw readErr; });
+    if (shown) throw err;
+  });
+}
+
+function moveToEnd(db, photoId) {
+  const photos = storedPhotos(db);
+  try {
+    storePhotos(db, [...photos.filter((p) => p.id !== photoId), ...photos.filter((p) => p.id === photoId)]);
+  } catch { /* a stopped job may write nothing: the list stays as it was */ }
+}
+
+/** Deletes one photo made here and forgets it; a refused one goes to the end of the list, so the others get their turn. Never an error. */
 async function removePhoto({ db, token, version, photoId, log }) {
   try {
-    await facebookDeletePhoto({ token, version, photoId }).catch((err) => { if (err.details?.graphSubcode !== 33) throw err; }); // 33: no such object
+    await deleteOrGone({ token, version, photoId });
     storePhotos(db, storedPhotos(db).filter((p) => p.id !== photoId));
   } catch (err) {
+    moveToEnd(db, photoId);
     log(`An unpublished photo on your Facebook Page could not be deleted (${err.message}); nobody sees it, and the next run tries again`, null, 'warn');
   } finally {
     inUse.delete(photoId);

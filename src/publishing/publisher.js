@@ -139,6 +139,9 @@ export function lateDecision(settings, scheduledAt, now = Date.now()) {
   return { publish: policy === 'publish_if_within_window' && lateMinutes <= settings.publishing.lateWindowHours * 60, late: true, lateMinutes, policy };
 }
 
+/** How often a Reel that may be live is tried on its one container before he is asked (the first send, then each resume). */
+const UNCLEAR_TRIES = 3;
+
 /** After both quick temporary-link tries ended in an Instagram ERROR container: the next try waits at least this long. */
 export const IG_LATER_RETRY_SEC = 15 * 60;
 
@@ -187,7 +190,7 @@ export function stoppedBeforeUpload(db, post, approvalId, { finishAttempt = () =
   if (!cancelled && !revoked) return false;
   const msg = cancelled ? 'Content was cancelled before this upload could start: nothing was sent.' : 'The approval was revoked before this upload could start: nothing was sent.';
   // A Reel an earlier try may have made live is not cancelled away: he looks at it.
-  if (!holdMaybeLive(db, post.content_id, ['scheduled', 'uploading'])) setPost(db, post.id, { state: 'cancelled', last_error: msg });
+  if (!holdMaybeLive(db, post.content_id, ['scheduled', 'uploading'], post.id)) setPost(db, post.id, { state: 'cancelled', last_error: msg });
   finishAttempt('cancelled', msg);
   log(msg, null, 'warn');
   return true;
@@ -1250,6 +1253,14 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
   const youtubeState = (st) => youtubeOutcome(st, { requestedPublishAt: session.publishAt });
   const resume = (why) => {
     if (lookOnly) return waitForHim(`${why} Nothing was sent now. Press Try again if you want it to go on.`, { resumable: true });
+    // Its publish request went out before and is still not answered clearly: each resume may send it again, so they are counted.
+    const tries = mayBeLive(session) ? (session.tries ?? 1) + 1 : null;
+    if (tries > UNCLEAR_TRIES) {
+      const hint = `The app tried to publish this Reel three times and Instagram never clearly confirmed it, so the app stopped: nothing more is sent by itself. ${waysOut('Instagram', 'Reel')}`;
+      waitForOwner(hint);
+      log(hint, null, 'warn');
+      return { state: 'needs_reconciliation', needsManualCheck: true };
+    }
     // A time still ahead is kept: the upload goes on then, not now.
     const ahead = new Date(post.scheduled_at).getTime() > Date.now();
     // Asked because its slot passed (see publishPost): not live, so it is a missed slot like any other.
@@ -1263,7 +1274,7 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
     const hint = ahead ? `${why} It goes on at its planned time.` : why;
     // One transaction, and one job per publish attempt (a reconciliation run again after a crash finds the same job).
     db.tx(() => {
-      setPost(db, postId, { state: 'scheduled', scheduled_at: ahead ? post.scheduled_at : nowIso(), last_error: null, recovery_hint: hint });
+      setPost(db, postId, { state: 'scheduled', scheduled_at: ahead ? post.scheduled_at : nowIso(), last_error: null, recovery_hint: hint, ...(tries ? { upload_session_json: JSON.stringify({ ...session, tries }) } : {}) });
       enqueue(db, { type: 'publish.post', payload: { postId }, runAfter: ahead ? post.scheduled_at : null, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${postId}:resume:${post.attempts}`, allowRepeat: true });
       if (ahead) followPlannedPost(db, post, hint);
     });
@@ -1362,14 +1373,15 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
     if (st.code === 'IN_PROGRESS' && !session.uploaded) return resume('Container exists but the video was not uploaded — re-sending the video to the same container.');
   }
   const unanswered = isDirect(session) && !st;
-  const hint = `This Reel was sent through your Facebook Page, which cannot be asked about it any more, and the app could not find it on your account. ${waysOut('Instagram', 'Reel')}`;
+  // Its publish request went out: a fresh upload is only his choice, also when Meta calls the container expired or failed.
+  const hint = `This Reel was sent to Instagram, but ${unanswered ? 'your Facebook Page, which it went through, cannot be asked about it any more' : 'its upload has ended there without a clear answer'}, and the app could not find it on your account. ${waysOut('Instagram', 'Reel')}`;
   const search = async () => {
     const by = unanswered ? await accessFor({ db, secrets, settings, session: {} }) : access;
     return { by, reel: await instagramFindRecent({ ...by, caption: pkg.platforms.instagram.caption, ...lookup }) };
   };
-  const found = await search().catch((err) => { if (unanswered && mayBeLive(session)) waitForOwner(hint); throw err; });
+  const found = await search().catch((err) => { if (mayBeLive(session)) waitForOwner(hint); throw err; });
   if (found.reel) return foundReel(found.reel, found.by);
-  if (unanswered && mayBeLive(session)) {
+  if (mayBeLive(session)) {
     waitForOwner(hint);
     return { state: 'needs_reconciliation', needsManualCheck: true };
   }

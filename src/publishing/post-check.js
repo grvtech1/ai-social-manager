@@ -78,12 +78,12 @@ export const replacedWaysOut = (platform) => `Open ${PLATFORM_NAMES[platform] ??
 
 /**
  * Instead of cancelling them (an edit, a reject, an approval taken back): the posts whose Reel may be live wait for his check,
- * so the next version is not sent beside it. `states`: those the caller would cancel.
+ * so the next version is not sent beside it. `states`: those the caller would cancel; `postId`: only that post.
  */
-export const holdMaybeLive = (db, contentId, states) => Number(db.run(
+export const holdMaybeLive = (db, contentId, states, postId = null) => Number(db.run(
   `UPDATE posts SET state = 'needs_reconciliation', last_error = NULL, recovery_hint = ?, upload_session_json = json_set(upload_session_json, '$.needsManualCheck', json('true')), updated_at = ?
-    WHERE content_id = ? AND platform = 'instagram' AND state IN (${states.map(() => '?').join(', ')}) AND ${MAY_BE_LIVE}`,
-  `This Reel may already be on Instagram: the last try ended before Instagram's answer. ${replacedWaysOut('instagram')}`, nowIso(), contentId, ...states,
+    WHERE content_id = ? AND id = COALESCE(?, id) AND platform = 'instagram' AND state IN (${states.map(() => '?').join(', ')}) AND ${MAY_BE_LIVE}`,
+  `This Reel may already be on Instagram: the last try ended before Instagram's answer. ${replacedWaysOut('instagram')}`, nowIso(), contentId, postId, ...states,
 ).changes ?? 0);
 
 /** What to do about a post that stopped after its Reel may have gone live (see isDoubtful). */

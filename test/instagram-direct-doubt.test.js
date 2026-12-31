@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { updateOps } from '../src/core/settings.js';
-import { addVersion, approve, getVersion, reject } from '../src/content/store.js';
+import { addVersion, approve, cancelItem, getVersion, reject } from '../src/content/store.js';
 import { calledOn, directPost, jobsOf, meta, named, postRow, publishNow, saveRaw, secrets, sessionOf } from './instagram-direct-world.js';
 import { fakeRenderAndQc } from './helpers.js';
 
@@ -371,4 +371,121 @@ test('an adopted earlier Reel whose id was not found never leaves a saved upload
   setState(ctx, 'needs_reconciliation');
   assert.equal((await reconcile(ctx)).state, 'published');
   assert.deepEqual([publishes(), named('fb.create').length, named('ig.create').length], [0, 0, 0]);
+});
+
+// --- the app does not try for ever, and never starts over by itself -------------------------------------------------------------------
+
+/** What the worker does with the post, until nothing more happens by itself (at most `rounds` times). */
+async function untilQuiet(ctx, rounds = 8) {
+  let last = null;
+  for (let i = 0; i < rounds; i += 1) {
+    await publishNow(ctx);
+    last = await reconcile(ctx);
+    if (!last.resumed) return last;
+  }
+  return last;
+}
+const waitsForHim = (ctx) => {
+  assert.equal(needsManualCheck(row(ctx)), true);
+  assert.equal(jobsOf(ctx.db, 'publish.post', ctx.postId).filter((j) => j.status === 'queued').length, 0, 'nothing goes on by itself');
+};
+
+const NO_END = {
+  'every publish answer is a server error': () => { meta.fb.publish = error(2, 'server error', 500); return 3; },
+  'a lost answer, then a clear no each time': () => { let n = 0; meta.fb.publish = () => { n += 1; return n === 1 ? { lost: 'not made' } : error(10, 'not allowed'); }; return 3; },
+  'a lost answer, then the 24-hour limit is reached': () => { meta.fb.publish = (side) => { side.used = 100; return { lost: 'not made' }; }; return 1; },
+};
+for (const [what, trouble] of Object.entries(NO_END)) {
+  test(`${what}: it stops after three tries on one container and tells him`, async () => {
+    const ctx = await directPost('no-end');
+    const sends = trouble();
+    const last = await untilQuiet(ctx);
+    assert.equal(last.needsManualCheck, true, JSON.stringify(last));
+    assert.deepEqual([publishes(), named('fb.create').length, named('ig.create').length], [sends, 1, 0]);
+    waitsForHim(ctx);
+    assert.match(row(ctx).recovery_hint, /three times.*Open Instagram.*Retry/s);
+    assert.equal((await reconcile(ctx)).needsManualCheck, true, 'asked again: the same answer, nothing sent');
+    assert.equal(publishes(), sends);
+  });
+}
+
+for (const status of ['EXPIRED', 'ERROR']) {
+  test(`the container is ${status} after the publish request went out: no fresh upload by itself`, async () => {
+    const ctx = await directPost('no-end-expired');
+    saveRaw(ctx.db, ctx.postId, JSON.stringify(SENT()));
+    meta.fb.status = status;
+    assert.equal((await publishNow(ctx)).result.reconciling, true);
+    assert.equal((await reconcile(ctx)).needsManualCheck, true);
+    waitsForHim(ctx);
+    assert.deepEqual([publishes(), named('fb.create').length, named('ig.create').length], [0, 0, 0]);
+
+    const never = await directPost('no-end-expired-unsent');
+    const { sendingAt: _s, ...unsent } = SENT();
+    saveRaw(never.db, never.postId, JSON.stringify(unsent));
+    setState(never, 'needs_reconciliation');
+    meta.fb.status = status;
+    never.db.run("UPDATE jobs SET status = 'cancelled' WHERE type = 'publish.post'");
+    assert.equal((await reconcile(never)).resumed, true, 'never sent: a fresh upload is safe');
+  });
+}
+
+test('cancelling the whole video keeps the check, names Instagram, and a later version is not sent beside it', async () => {
+  const ctx = await directPost('cancel-item');
+  saveRaw(ctx.db, ctx.postId, JSON.stringify(SENT()));
+  const { alreadyOnPlatforms } = cancelItem(ctx.db, ctx.item.id);
+  assert.deepEqual(alreadyOnPlatforms.map((p) => [p.platform, p.state]), [['instagram', 'needs_reconciliation']]);
+  waitsForHim(ctx);
+
+  const plain = await directPost('cancel-item-plain');
+  assert.deepEqual(cancelItem(plain.db, plain.item.id).alreadyOnPlatforms, []);
+  assert.equal(row(plain).state, 'cancelled');
+});
+
+test('a post stopped before its upload is cancelled itself, also when another post of the video may be live', async () => {
+  const { stoppedBeforeUpload } = await import('../src/publishing/publisher.js');
+  const ctx = await directPost('stop-one');
+  const mine = row(ctx);
+  const other = addVersion(ctx.db, ctx.item.id, getVersion(ctx.db, mine.version_id).package, { createdBy: 'owner' });
+  ctx.db.run(`INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, upload_session_json, created_at, updated_at)
+    VALUES ('post_other', ?, 'instagram', ?, ?, 'scheduled', 'publish', ?, ?, ?)`, ctx.item.id, other.id, mine.approval_id, JSON.stringify(SENT()), now(), now());
+  setState(ctx, 'uploading');
+  assert.equal(stoppedBeforeUpload(ctx.db, row(ctx), mine.approval_id), true);
+  assert.equal(row(ctx).state, 'cancelled');
+  assert.equal(postRow(ctx.db, 'post_other').state, 'scheduled');
+});
+
+/** The PC cannot reach these addresses of the fake Meta (no connection is made). */
+function unreachable(t, hosts) {
+  const real = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (hosts.some((h) => new URL(String(url)).pathname.startsWith(`/${h}/`))) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+    return real(url, init);
+  });
+}
+
+test('only Facebook\'s address cannot be reached: the second time today\'s way is used', async (t) => {
+  const ctx = await directPost('fb-unreachable');
+  unreachable(t, ['fb', 'rup']);
+  assert.equal((await publishNow(ctx)).result.offline, true);
+  assert.equal(sessionOf(ctx).directRuns, 1);
+  const { result, error: err } = await publishNow(ctx);
+  assert.equal(err, undefined, err?.message);
+  assert.equal(result.state, 'published');
+  assert.equal(named('ig.publish').length, 1);
+});
+
+test('the whole PC is offline, or the Reel may be live: not counted, it waits as before', async (t) => {
+  const marked = await directPost('fb-unreachable-marked');
+  saveRaw(marked.db, marked.postId, JSON.stringify(SENT()));
+  unreachable(t, ['fb', 'rup']);
+  for (let i = 0; i < 3; i += 1) assert.equal((await publishNow(marked)).result.offline, true);
+  assert.deepEqual([sessionOf(marked).directRuns, sessionOf(marked).containerId, publishes(), named('ig.create').length], [undefined, 'c1', 0, 0]);
+  t.mock.restoreAll();
+
+  const offline = await directPost('all-unreachable');
+  unreachable(t, ['fb', 'rup', 'ig']);
+  for (let i = 0; i < 3; i += 1) assert.equal((await publishNow(offline)).result.offline, true);
+  t.mock.restoreAll();
+  assert.equal((await publishNow(offline)).result.state, 'published');
+  assert.equal(named('fb.publish').length, 1, 'back online: still the direct way');
 });

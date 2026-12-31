@@ -330,7 +330,7 @@ export function reject(db, contentId, { reason, reviewer = 'owner' }) {
  * Cancel a content item: revoke the active approval, clear approved_version_id, cancel the posts that have not left
  * this laptop (pending, scheduled, missed) and their queued publish jobs, then transition the item to 'cancelled'.
  * All happens in one transaction so a crash between steps cannot leave a half-cancelled item.
- * Posts that already reached a platform (uploading, processing_remote, needs_reconciliation, published, uploaded_*,
+ * Posts that already reached a platform, or may have (an Instagram Reel whose last try had no clear answer waits for his check) (uploading, processing_remote, needs_reconciliation, published, uploaded_*,
  * scheduled_remote) are left as they are — the app cannot take a video back — and are returned as
  * `alreadyOnPlatforms`, so he is told plainly where to remove it by hand.
  * The calendar slot is cleared by the API handler (it is not part of the content model).
@@ -351,6 +351,7 @@ export function cancelItem(db, contentId, actor = 'owner') {
         nowIso(), p.id
       );
     }
+    holdMaybeLive(db, contentId, ['pending', 'scheduled', 'missed']);
     db.run(
       "UPDATE posts SET state = 'cancelled', last_error = 'Content cancelled by owner', updated_at = ? WHERE content_id = ? AND state IN ('pending', 'scheduled', 'missed')",
       nowIso(), contentId

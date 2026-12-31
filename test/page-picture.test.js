@@ -249,10 +249,10 @@ test('a leftover photo that is gone already is forgotten; one made on another Pa
   const ctx = await coverPost('leftover-gone');
   const args = { db: ctx.db, secrets, settings: ctx.settings, files: [picture(ctx.db)] };
   await picturesOnPage(args);
-  meta.photos.gone = true;
+  meta.photos.gone = [...meta.photos.made];
   await (await (await restarted())(args)).release();
   const asked = named('fb.delete').length;
-  meta.photos.gone = false;
+  meta.photos.gone = [];
   await (await (await restarted())(args)).release();
   assert.equal(named('fb.delete').length, asked + 1, 'only the new one');
 
@@ -261,4 +261,20 @@ test('a leftover photo that is gone already is forgotten; one made on another Pa
   const before = meta.photos.deleted.length;
   await (await (await restarted())({ ...args, secrets: elsewhere })).release();
   assert.equal(meta.photos.deleted.length, before + 1);
+});
+
+test('leftovers that always fail do not keep the others from their turn; one Facebook still shows is not called deleted', async () => {
+  const ctx = await coverPost('leftover-stuck');
+  const args = { db: ctx.db, secrets, settings: ctx.settings, files: Array(12).fill(picture(ctx.db)) };
+  const first = await picturesOnPage(args);
+  meta.photos.stuck = meta.photos.made.slice(0, 10);
+  assert.equal(first.urls.length, 12);
+  const one = { ...args, files: [args.files[0]] };
+  await (await (await restarted())(one)).release();
+  await (await (await restarted())(one)).release();
+  assert.ok(['9010', '9011'].every((id) => meta.photos.deleted.includes(id)), meta.photos.deleted.join());
+  meta.photos.stuck = [];
+  await (await (await restarted())(one)).release();
+  await (await (await restarted())(one)).release();
+  assert.deepEqual([...meta.photos.deleted].sort(), [...meta.photos.made].sort(), 'the refused ones were remembered and are deleted later');
 });

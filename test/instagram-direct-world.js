@@ -15,7 +15,7 @@ const fresh = () => ({
   calls: [], uploads: [], received: 0, dropAfter: null, uploadAnswer: null, transferred: undefined, phase: 'in_progress', statusFails: null,
   fb: { create: null, status: 'FINISHED', published: false, publish: null, media: null, search: null, refused: null, detail: null },
   ig: { create: null, status: 'FINISHED', recent: [{ id: 'ig-media-1', shortcode: 'DIRECT1', permalink: 'https://www.instagram.com/reel/DIRECT1/' }], recentFails: null },
-  photos: { answer: null, size: [1080, 1920], sizeFails: null, made: [], deleted: [], deleteFails: false, address: null },
+  photos: { answer: null, size: [1080, 1920], sizeFails: null, made: [], deleted: [], stuck: [], gone: [], deleteFails: false, address: null },
 });
 export const meta = fresh();
 export const resetMeta = () => Object.assign(meta, fresh());
@@ -48,8 +48,8 @@ const server = http.createServer((req, res) => {
     const fields = url.searchParams.get('fields') ?? '';
     const side = meta[host];
     if (second === 'photos') { call('photo'); if (meta.photos.answer) return answer(meta.photos.answer); const id = String(9000 + meta.photos.made.length); meta.photos.made.push(id); return send({ id }); }
-    if (req.method === 'DELETE') { call('delete'); if (meta.photos.gone) return send({ error: { message: 'Unsupported delete request. Object does not exist', code: 100, error_subcode: 33 } }, 400); if (meta.photos.deleteFails) return send({ error: { message: 'no', code: 100 } }, 500); meta.photos.deleted.push(first); return send({ success: true }); }
-    if (fields === 'images') { call('images'); const [w, h] = meta.photos.size; return answer(meta.photos.sizeFails, { id: first, images: [{ width: 320, height: 400, source: 'https://pictures.example/small.jpg' }, { width: w, height: h, source: meta.photos.address ?? `https://pictures.example/${first}.jpg` }] }); }
+    if (req.method === 'DELETE') { call('delete'); if (meta.photos.gone.includes(first) || meta.photos.stuck.includes(first)) return send({ error: { message: 'Unsupported delete request. Object does not exist', code: 100, error_subcode: 33 } }, 400); if (meta.photos.deleteFails) return send({ error: { message: 'no', code: 100 } }, 500); meta.photos.deleted.push(first); return send({ success: true }); }
+    if (fields === 'images') { call('images'); if (meta.photos.gone.includes(first)) return send({ error: { message: 'Unsupported get request. Object does not exist', code: 100, error_subcode: 33 } }, 400); const [w, h] = meta.photos.size; return answer(meta.photos.sizeFails, { id: first, images: [{ width: 320, height: 400, source: 'https://pictures.example/small.jpg' }, { width: w, height: h, source: meta.photos.address ?? `https://pictures.example/${first}.jpg` }] }); }
     if (first === 'me') { call('me'); return send({ user_id: IG_LOGIN_ID }); }
     if (second === 'media_publish') {
       call('publish');
@@ -61,7 +61,7 @@ const server = http.createServer((req, res) => {
     }
     if (second === 'media' && req.method === 'POST') { call('create'); const said = typeof side.create === 'function' ? side.create(body) : side.create ?? (host === 'ig' && !body.video_url && !body.image_url && body.media_type === 'REELS' ? URI_NEEDED : null); return answer(said, { id: `${host}-ctr-${meta.calls.length}` }); }
     if (second === 'media') { call('recent'); if (side.recentLate) { side.recentLate -= 1; return send({ data: [] }); } return answer((typeof side.recentFails === 'function' ? side.recentFails() : side.recentFails) ?? side.search, { data: side.recent ?? (side.published ? [{ id: `${host}-media-1`, caption: meta.caption, permalink: 'https://www.instagram.com/reel/DIRECT1/', timestamp: new Date().toISOString() }] : []) }); }
-    if (second === 'content_publishing_limit') { call('quota'); return send({ data: [{ quota_usage: 0, config: { quota_total: 100 } }] }); }
+    if (second === 'content_publishing_limit') { call('quota'); return send({ data: [{ quota_usage: side.used ?? 0, config: { quota_total: 100 } }] }); }
     if (fields.includes('video_status')) { call('arrived'); return answer(meta.statusFails, { id: first, video_status: { uploading_phase: { status: meta.phase, bytes_transferred: meta.transferred === undefined ? meta.received : meta.transferred } } }); }
     if (fields.startsWith('status_code')) { call('status'); if (side.refused) return answer(side.refused); const code = side.published ? 'PUBLISHED' : side.status; return send({ status_code: code, status: side.detail ?? code }); }
     call('media');

@@ -4,7 +4,7 @@
 // Instagram Login, so this way is used only when the connected Page is linked to that very same Instagram account.
 import { getAccount } from './oauth.js';
 import { FACEBOOK_GRAPH, INSTAGRAM_SCOPES, facebookToken } from './facebook.js';
-import { instagramResolveShortcode, instagramToken, shortcodeOf } from './instagram.js';
+import { instagramPublishingQuota, instagramResolveShortcode, instagramToken, shortcodeOf } from './instagram.js';
 import { mayBeLive } from './post-check.js';
 import { IntegrationError } from '../core/errors.js';
 import { sleep } from '../core/util.js';
@@ -90,12 +90,15 @@ export async function idForInstagramLogin({ db, secrets, settings, access, media
   return shortcode;
 }
 
+/** Whether Instagram's own address answers now: Facebook's alone cannot be reached then, and this PC is not simply offline. */
+const instagramAnswers = (args) => accessFor({ ...args, session: {} }).then(instagramPublishingQuota).then(() => true, () => false);
+
 /**
  * The direct way first: the Reel's file straight to Meta, no temporary link. Returns the result, or null for
  * today's way: when the direct way is not possible, a saved upload was made on today's way, or nothing can be live
  * (no `sendingAt`, no `mediaId`) and Meta said no, or the direct way failed DIRECT_RUNS times for this post. The container is
- * then forgotten: only a saved one is ever published, so it never goes live. Once the request that makes a Reel public went
- * out, every trouble is "uncertain" (the platform is asked): a second way then could post the Reel twice.
+ * then forgotten (a failed run is also one where only Facebook's address could not be reached): only a saved one is ever
+ * published, so it never goes live. Once the request that makes a Reel public went out, every trouble is "uncertain" (the platform is asked): a second way then could post the Reel twice.
  * `send(access)`, `current()`, `keep(progress)` and `forget(progress)`: the caller's saved progress.
  */
 export async function directFirst({ db, secrets, settings, trial, session, send, current, keep, forget, log }) {
@@ -112,7 +115,9 @@ export async function directFirst({ db, secrets, settings, trial, session, send,
     const mediaId = await idForInstagramLogin({ db, secrets, settings, access, media: { id: result.mediaId, permalink: result.permalink, shortcode: result.shortcode }, log });
     return { ...result, mediaId };
   } catch (err) {
-    if (err.paused || err.code === 'publishing_stopped' || err.details?.notSent) throw err; // it goes on later from here
+    if (err.paused || err.code === 'publishing_stopped') throw err; // it goes on later from here
+    const notSent = Boolean(err.details?.notSent);
+    if (notSent && (mayBeLive(current()) || !(await instagramAnswers({ db, secrets, settings })))) throw err;
     if (mayBeLive(current())) {
       err.details = { ...err.details, uncertain: true };      // looked up on the account before anything else
       throw err;
