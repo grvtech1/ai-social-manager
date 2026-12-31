@@ -2,7 +2,10 @@
 // sparse files of a real size, the covers are real pictures. A to E may be deleted; F (posted 3 days ago) and G (held for review) not.
 import fs from 'node:fs';
 import zlib from 'node:zlib';
+import { getIdea } from '../src/research/ideas.js';
+import { packageFromIdea } from '../src/scripting/template.js';
 import { addPost, posted, COPY } from './free-space-seed.mjs';
+import { settingsFor } from './helpers.js';
 
 const chunk = (type, data) => {
   const body = Buffer.concat([Buffer.from(type), data]);
@@ -34,8 +37,10 @@ const VIDEOS = [
 ];
 
 export function seedPostedFilms(db) {
+  const pkg = JSON.stringify(packageFromIdea(getIdea('token-basics'), settingsFor(db))); // the Check and Post screens read a whole script
   for (const [letter, days, mb, copy, more, title, colour] of VIDEOS) {
     const p = posted(db, { days, title: `Made-up reel ${letter}: ${title}`, copy: copy ? COPY : null });
+    db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', pkg, p.version);
     fs.truncateSync(p.render.video, mb * 1_000_000);
     if (copy) fs.truncateSync(p.render.copy, 14_000_000);
     fs.writeFileSync(p.render.cover, png(colour));

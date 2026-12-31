@@ -9,6 +9,7 @@
 .films-panel { display: grid; gap: 12px; min-width: 0; }
 .films-copies { display: grid; gap: 8px; justify-items: start; padding: 12px 14px; background: var(--card); box-shadow: var(--sh-flat); border-radius: var(--r-ctl); }
 .films-copies p { margin: 0; }
+.films-copies:has(.films-ask) { position: relative; z-index: 5; } /* its question is never under the foot */
 .films-tools { display: flex; flex-wrap: wrap; gap: 8px 10px; }
 .films-tools .btn { white-space: normal; }
 .films-tools .btn[aria-pressed="true"] { background: var(--yellow); }

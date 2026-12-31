@@ -82,4 +82,5 @@ export function filmsOutcome(answer) {
   return Object.freeze({ tone: held || stayed || !files ? 'info' : 'ok', text });
 }
 
-export const sizeLine = (template, bytes) => fill(template, { size: sizeText(bytes) });
+/** A sentence with a size in it: the number and its unit stay on one line. */
+export const sizeLine = (template, bytes) => fill(template, { size: sizeText(bytes).replace(' ', '\u00a0') });
