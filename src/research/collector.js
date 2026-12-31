@@ -8,7 +8,7 @@ import { createYoutubePublic } from './youtube-public.js';
 import { scoreTopic, demandLabel } from './score.js';
 import { listSources } from './sources.js';
 import { jaccard, keywords, newId, nowIso, parseJson } from '../core/util.js';
-import { invalid } from '../core/errors.js';
+import { AppError, invalid } from '../core/errors.js';
 import { inScope, BUSINESS, contentCategory, indiaSignal } from './scope.js';
 import { fetchHnTopStories, hnItemsToFeedItems, populateClusterSignals } from './radar.js';
 import { isStoryKey, productOf, storyOf } from './story.js';
@@ -403,6 +403,12 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
         fresh.push(insertEvidence(db, record, heuristicExtract(record)));
         stats.newEvidence += 1;
       }
+    }
+
+    // Not one source answered (the PC has just woken, no Wi-Fi yet): this research has not happened. The run is a failed one with this
+    // reason, and the job waits and tries again (jobs/handlers.js deferResearch).
+    if (stats.sources > 0 && stats.fetchedSources === 0) {
+      throw new AppError('research_no_sources', `None of your ${stats.sources} sources could be read (check the internet connection)`);
     }
 
     // HN top stories: free discovery using the official Firebase API (no key required).
