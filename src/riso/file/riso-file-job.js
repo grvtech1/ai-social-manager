@@ -26,6 +26,7 @@ import { getEpisodeById, setEpisodeContentId, insertStep, updateStep } from '../
 import { reelsProjectsRoot } from '../../web/reels-paths.js';
 import { safeParseEpisodeManifest } from '../episode/manifest-schema.js';
 import { AppError, invalid, notFound } from '../../core/errors.js';
+import { filmIsHere } from '../../media/film-gone.js';
 import { stripAbsPaths } from '../../core/strip-paths.js';
 
 const TIMELINE_REL = 'stage/timeline.json';
@@ -203,6 +204,7 @@ export async function risoFileJob(payload, { db, paths, getSettings, appMods, lo
 
   // 10. For save mode: enforce dry-before-save (a done dry step with the same baseKey must exist).
   //     Also check the step cache (fingerprint idempotency at step level).
+  let filedAgain = false;
   if (mode === 'save') {
     const doneDrySteps = db.all(
       "SELECT result_json FROM riso_steps WHERE episode_id = ? AND kind = 'file' AND status = 'done'",
@@ -222,8 +224,14 @@ export async function risoFileJob(payload, { db, paths, getSettings, appMods, lo
       episodeId, baseKey,
     );
     if (cached?.result_json) {
-      log('already filed: returning cached step result');
-      return JSON.parse(cached.result_json);
+      const filed = JSON.parse(cached.result_json);
+      if (filmIsHere(db.get('SELECT video_path FROM renders WHERE id = ?', filed.renderId ?? null)?.video_path)) {
+        log('already filed: returning cached step result');
+        return filed;
+      }
+      // He deleted that film from this computer (src/ops/films.js): the reel is filed again, as a new video.
+      updateStep(db, cached.id, { status: 'superseded' });
+      filedAgain = true;
     }
   }
 
@@ -257,8 +265,8 @@ export async function risoFileJob(payload, { db, paths, getSettings, appMods, lo
     throw err;
   }
 
-  // 14. If save mode succeeded and episode has no content_id yet, update it
-  if (mode === 'save' && result.contentId && !episode.content_id) {
+  // 14. If save mode succeeded and episode has no content_id yet, or its film was gone, update it
+  if (mode === 'save' && result.contentId && (!episode.content_id || filedAgain)) {
     setEpisodeContentId(db, episodeId, result.contentId);
   }
 
