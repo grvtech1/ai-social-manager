@@ -43,6 +43,8 @@ const PAGE = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta n
   + '<div id="toasts"></div><script type="module" src="/fixture.js"></script></body></html>';
 
 // The stand-in server. Routes: GET proposal, POST propose, POST proposal/accept, POST proposal/skip. All are 404 "not enabled" when S.enabled is false.
+/** Who reads his words, of which takes, as the server says with every view; an ask sends it back. */
+export const READS = Object.freeze({ reader: 'google', files: [{ id: 'ast_1', rev: 0 }], takes: 'a'.repeat(64) });
 const FIXTURE_JS = `
 import { mountSuggest } from '/js/views/editor-suggest.js';
 const realFetch = window.fetch.bind(window);
@@ -63,10 +65,11 @@ window.fetch = async (url, o = {}) => {
     S.polls = (S.polls ?? 0) + 1;
     if (S.getError) return reply(S.getError.status, false, S.getError.error);
     if (S.next && S.polls > (S.afterPolls ?? 1)) S.view = S.next;
-    return reply(200, true, S.view);
+    return reply(200, true, { ...${JSON.stringify(READS)}, ...S.view });
   }
   if (route === 'propose') {
     if (S.proposeError) return reply(S.proposeError.status, false, S.proposeError.error);
+    if (S.alreadyRunning) return reply(202, true, { jobId: S.view.id, status: 'running', alreadyRunning: true });
     S.polls = 0; S.view = S.afterPropose ?? { id: 'job_2', status: 'running', request: body.request, at: 'now' };
     return reply(202, true, { jobId: 'job_2', status: 'running', alreadyRunning: false });
   }

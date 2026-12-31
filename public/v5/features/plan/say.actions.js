@@ -25,7 +25,8 @@ export function createSay({ id, calls, load, setUi, focus, get, gone }) {
     if (!free()) return;
     const text = get().ui.say.text.replace(/\s+/g, ' ').trim();
     if (text.length < MIN) { setUi(put('say', { error: SAY.empty })); focus('say'); return; }
-    send('say', () => calls.say(id, text), { text: '', sent: true });
+    const { asks } = get().model;
+    send('say', () => calls.say(id, text, asks), { text: '', sent: true });
   }
 
   /** true = the press was one of these two. */

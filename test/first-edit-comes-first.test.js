@@ -8,6 +8,7 @@ import { createRouter } from '../src/web/http.js';
 import { registerTakes } from '../src/web/api-takes.js';
 import { registerEditorFirst } from '../src/web/api-editor-first.js';
 import { createHandlers } from '../src/jobs/handlers.js';
+import { takesWithWords } from '../src/content/his-words.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { planJoins } from '../src/content/takes-job.js';
@@ -47,6 +48,8 @@ async function call(v, method, path, body = null) {
   return out.data;
 }
 const firstEditOf = async (v) => (await call(v, 'GET', '/takes')).firstEdit;
+/** A press as the page makes it: with what it showed of the takes. */
+const pressed = async (v, path, body = {}) => call(v, 'POST', path, { ...body, asks: (await call(v, 'GET', '/takes')).asks });
 const COMES_FIRST = (err) => err.status === 409 && err.message.startsWith('Your first edit comes first.') && /Edit/.test(`${err.message} ${err.hint ?? ''}`);
 
 test('"Choose the takes" and "Put them into the video" are refused until the first edit is there', async () => {
@@ -56,7 +59,7 @@ test('"Choose the takes" and "Put them into the video" are refused until the fir
   await assert.rejects(call(v, 'POST', '/takes/join'), COMES_FIRST);
   assert.equal(jobs(v, 'takes.plan').length + jobs(v, 'takes.join').length, 0);
   startRecordingEdit(v.db, v.contentId);
-  assert.equal((await call(v, 'POST', '/takes/plan')).type, 'takes.plan', 'after it, he may');
+  assert.equal((await pressed(v, '/takes/plan')).type, 'takes.plan', 'after it, he may');
 });
 
 test('a video with a script: the takes are chosen as before', async () => {
@@ -64,7 +67,7 @@ test('a video with a script: the takes are chosen as before', async () => {
   const pkg = packageOf(v);
   addVersion(v.db, v.contentId, { ...pkg, generation: { ...pkg.generation, provider: 'template' } }, { createdBy: 'owner', note: 'a script', actor: 'owner' });
   heard(v, 'a.mp4', ...SAID);
-  assert.equal((await call(v, 'POST', '/takes/plan')).type, 'takes.plan');
+  assert.equal((await pressed(v, '/takes/plan')).type, 'takes.plan');
   assert.equal(await firstEditOf(v), undefined);
 });
 
@@ -77,7 +80,7 @@ for (const [name, engine] of [['line by line', 'lines'], ['point by point (the o
     await assert.rejects(call(v, 'POST', '/takes/plan'), COMES_FIRST);
     await assert.rejects(call(v, 'POST', '/takes/join'), COMES_FIRST);
 
-    const { job } = await call(v, 'POST', '/editor/first/make', { ai: true });
+    const { job } = await pressed(v, '/editor/first/make', { ai: true });
     assert.deepEqual((await firstEditOf(v)).making, { status: 'queued', error: null });
     await createHandlers({ db: v.db, secrets: NO_KEYS, getSettings: () => v.settings })['editor.first-edit'](JSON.parse(jobs(v, 'editor.first-edit')[0].payload_json), { ...quiet, job });
     assert.match(narrations(v), /invoice printer/);
@@ -100,21 +103,22 @@ test('the next hearing gets it out too, without a press', async (t) => {
 
 test('words found before, and no edit made of them: the same offer', async () => {
   const v = filmed();
-  assert.deepEqual(await firstEditOf(v), { ready: false, making: null }, 'no file, no words');
+  assert.deepEqual(await firstEditOf(v), { ready: false, takeIds: [], making: null }, 'no file, no words');
   assert.equal(firstEditOffer(v.db, v.contentId), null);
   heard(v, 'a.mp4', ...SAID);
   heard(v, 'b.mp4', ...MORE);
   assert.deepEqual(firstEditOffer(v.db, v.contentId), { takes: 2, first: true });
-  assert.deepEqual(await firstEditOf(v), { ready: true, making: null });
+  assert.deepEqual(await firstEditOf(v), { ready: true, takeIds: takesWithWords(v.db, v.contentId), making: null });
+  assert.equal(takesWithWords(v.db, v.contentId).length, 2);
 });
 
 test('the page hears that it was not made, and why; who reads the words is the one who would', async () => {
   const v = filmed({ ...HERE, aiEdit: { ai: 'local', firstEdit: 'newest' } }, null);
   heard(v, 'a.mp4', ...SAID);
-  const { job } = await call(v, 'POST', '/editor/first/make', { ai: true });
+  const { job } = await pressed(v, '/editor/first/make', { ai: true });
   v.db.run("UPDATE jobs SET status = 'failed', last_error = 'made up' WHERE id = ?", job.id);
   const got = await call(v, 'GET', '/takes');
-  assert.deepEqual([got.firstEdit, got.reader], [{ ready: true, making: { status: 'failed', error: 'made up' } }, 'here']);
+  assert.deepEqual([got.firstEdit, got.reader], [{ ready: true, takeIds: takesWithWords(v.db, v.contentId), making: { status: 'failed', error: 'made up' } }, 'here']);
 });
 
 test('work of his is never replaced', async () => {

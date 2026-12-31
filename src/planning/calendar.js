@@ -130,8 +130,7 @@ export function generateCalendar(db, settings, { startDate = null, days = 30, ov
         if (pick) ideaTopics.splice(ideaTopics.indexOf(pick), 1);
         const idea = pick ? getIdea(pick.idea_id) : null;
         const series = seriesById[idea?.series ?? pick?.series] ?? null;
-        const learnedIdx = learning?.preferredHookAngle ? idea?.hooks.findIndex((h) => h.angle === learning.preferredHookAngle) ?? -1 : -1;
-        const hookIdx = experiment?.variable === 'hook_angle' ? Math.max(0, idea?.hooks.findIndex((h) => h.angle === experiment.variant) ?? 0) : learnedIdx >= 0 ? learnedIdx : idea?.recommendedHook ?? 0;
+        const hookIdx = experiment?.variable === 'hook_angle' ? Math.max(0, idea?.hooks.findIndex((h) => h.angle === experiment.variant) ?? 0) : idea?.recommendedHook ?? 0;
         slot = {
           pillar, series: idea?.series ?? null, topic_id: pick?.id ?? null, idea_id: idea?.id ?? null,
           title: idea?.title ?? `Open ${pillar} slot — pick a topic in Research or add an idea`,

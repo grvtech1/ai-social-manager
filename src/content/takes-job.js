@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { addVersion, currentVersion } from './store.js';
+import { askedCheck, holdsHisWords, nothingLeftOut, sameTakesCheck } from './his-words.js';
 import { assertUnchanged, editablePackage, setPresenter } from './presenter-actions.js';
 import { renderLimitsFor } from './promise-limits.js';
 import { planTakes } from './take-plan.js';
@@ -146,9 +147,10 @@ export async function hearOnPc({ take, pkg, settings, log, hearing = hearRecordi
  * or null per word; filtered and saved alongside the transcript as `transcriptAligned` so the
  * render can use it when production.captions.alignedTimes is on.
  * The words of his recording are finished first (heard-words.js): names, dates and numbers written right.
+ * `wrote(takeId, meta)` is told which words these are (bound-takes.js).
  * `unheard: null`: what these words miss is still to be looked for (markUnheard); words from before have no such field, or a number.
  */
-function saveTranscript(db, take, heard, measured = null) {
+function saveTranscript(db, take, heard, measured = null, { wrote = () => {} } = {}) {
   const { transcript, aligned } = finished(db, take, heard, measured);
   const duration = take.meta.takeLook?.seconds ?? Infinity;
   // Filter words and aligned times together to keep their 1:1 correspondence.
@@ -161,6 +163,7 @@ function saveTranscript(db, take, heard, measured = null) {
   try {
     const t = parseTranscript({ ...transcript, words }, { duration });
     setMeta(db, take, { transcript: t, transcriptAligned: filteredAligned ?? undefined, notHeard: undefined, unheard: null, heardAt: nowIso() });
+    wrote(take.id, { transcript: t, transcriptAligned: filteredAligned });
     return { kept: t.words.length };
   } catch (err) {
     return { problem: `the transcript did not pass the checks (${truncate(err.message, 160)})`, why: 'failed' };
@@ -168,10 +171,10 @@ function saveTranscript(db, take, heard, measured = null) {
 }
 
 /** The parts without words heard once more (src/content/takes-again.js). Whether the take got new words; a failure leaves it as it was heard first. */
-async function heardMissed({ db, take, transcript, stretches, language, levels, log, hearAgain }) {
+async function heardMissed({ db, take, transcript, stretches, language, levels, log, hearAgain, wrote }) {
   try {
     const more = await hearAgain({ take, transcript, stretches, language, levels, log });
-    const saved = more ? saveTranscript(db, take, { ...take.meta.transcript, words: more.words }, more.aligned) : { problem: 'no more words were heard in it' };
+    const saved = more ? saveTranscript(db, take, { ...take.meta.transcript, words: more.words }, more.aligned, { wrote }) : { problem: 'no more words were heard in it' };
     log(`take ${take.original_name}: ${stretches.length} part(s) of your speech without words heard again; ${saved.kept ? `it has ${saved.kept} words now, ${transcript.words.length} before` : saved.problem}`);
     return Boolean(saved.kept);
   } catch (err) {
@@ -188,20 +191,23 @@ const once = (read) => { let got; return (...args) => (got ??= read(...args)); }
 /**
  * His speech that each new transcript has no words for (src/edit/unheard.js): heard again, once, with the offline model when it is there
  * (`hearAgain`, else null), and what is left kept with its take for the Takes tab, and in its words as an entry he can listen to.
- * Returns [{ take, takeId, seconds }] for the takes with enough of it to look at; a take that cannot be measured is left. The app may be closed
+ * Returns { unheard: [{ take, takeId, seconds }] for the takes with enough of it to look at, heardMore: how many got new words that way (only when some did) }; a take that cannot be measured is left. The app may be closed
  * in between: a take is done with when its measure is kept, last; the others are looked at when the job goes on.
  */
-async function markUnheard(db, contentId, { asked, log, measure, hearAgain, language }) {
+async function markUnheard(db, contentId, { asked, log, measure, hearAgain, language, wrote }) {
   const found = [];
-  for (const take of takesOf(db, contentId).filter((t) => asked(t.id) && t.meta.unheard === null)) {
-    const tr = savedTranscript(take);
+  let heardMore = 0;
+  for (const { id } of takesOf(db, contentId).filter((t) => asked(t.id) && t.meta.unheard === null)) {
+    const take = takesOf(db, contentId).find((t) => t.id === id); // as it is now: he may have left it out while another one was measured
+    const tr = take && !isLeftOut(take) ? savedTranscript(take) : null;
     if (!tr) continue;
     let unheard;
     try {
       const levels = once(takeLevels);
       let now = take;
       unheard = await measure(take, tr, { levels });
-      if (unheard.stretches.length && hearAgain && await heardMissed({ db, take, transcript: tr, stretches: unheard.stretches, language, levels, log, hearAgain })) {
+      if (unheard.stretches.length && hearAgain && stillIn(db, contentId, [take]).length && await heardMissed({ db, take, transcript: tr, stretches: unheard.stretches, language, levels, log, hearAgain, wrote })) {
+        heardMore += 1;
         now = takesOf(db, contentId).find((t) => t.id === take.id);
         unheard = await measure(now, savedTranscript(now), { levels });
       }
@@ -210,14 +216,14 @@ async function markUnheard(db, contentId, { asked, log, measure, hearAgain, lang
         log(`take ${take.original_name}: ${unheard.seconds} s of your speech has no words in its transcript (${unheard.stretches.map((s) => `${s.from}–${s.to} s`).join(', ')}): transcribe it again, or check those lines`, null, 'warn');
       }
       const shown = await showMissed({ take: now, stretches: unheard.stretches, levels });
-      if (shown) saveTranscript(db, now, { ...now.meta.transcript, words: shown.words }, shown.aligned);
+      if (shown) saveTranscript(db, now, { ...now.meta.transcript, words: shown.words }, shown.aligned, { wrote });
     } catch (err) {
       assertJobActive();
       log(`take ${take.original_name}: speech without words not measured (${truncate(err.message, 160)})`, null, 'warn');
     }
     setMeta(db, take, { unheard: unheard && { ...unheard, stretches: unheard.stretches.slice(0, SHOWN_STRETCHES), at: nowIso() } });
   }
-  return found;
+  return { unheard: found, ...(heardMore ? { heardMore } : {}) };
 }
 
 /** A fault every take would meet (the job was stopped, a tool or a model is missing, the disk is full) goes on up; any other is this take's own. */
@@ -243,7 +249,7 @@ async function measureLooks(db, contentId, heartbeat) {
 }
 
 /** Keeps what was heard with each take, or why it has no words; `notKept` names those for the job's result. */
-function keeper(db, log) {
+function keeper(db, log, wrote) {
   const notKept = [];
   const miss = (take, why, problem) => {
     setMeta(db, take, { notHeard: { why, at: nowIso() } });
@@ -255,7 +261,7 @@ function keeper(db, log) {
     notKept,
     /** 1 when the words were kept. `aligned` (29 Oct 2026) is parallel to transcript.words: CTC-aligned times or null. */
     keep(take, transcript, aligned = null) {
-      const r = transcript.words.length ? saveTranscript(db, take, transcript, aligned) : { problem: 'no words were heard', why: 'silent' };
+      const r = transcript.words.length ? saveTranscript(db, take, transcript, aligned, { wrote }) : { problem: 'no words were heard', why: 'silent' };
       return r.kept ? 1 : miss(take, r.why, r.problem);
     },
     /** Hearing this take failed: the error for the log, a plain reason for him. */
@@ -266,10 +272,12 @@ function keeper(db, log) {
   };
 }
 
-/** The takes to hear now: without words, asked for `again`, or (for his recording's edit) with only the small model's words; not one he left out whole. */
-function takesToHear(db, contentId, pkg, redo) {
-  return takesOf(db, contentId).filter((t) => redo.has(t.id) || (!isLeftOut(t) && (!savedTranscript(t) || (isRecordingOrigin(pkg) && isWeak(t)))));
+/** The takes to hear now: without words, asked for `again`, or (for his recording's edit) with only the small model's words; never one he left out whole. */
+export function takesToHear(db, contentId, pkg, redo) {
+  return takesOf(db, contentId).filter((t) => !isLeftOut(t) && (redo.has(t.id) || !savedTranscript(t) || (isRecordingOrigin(pkg) && isWeak(t))));
 }
+/** Those of `todo` that are still in the video, with the parts he marked as they are now: asked again right before a take is listened to. */
+const stillIn = (db, contentId, todo) => takesOf(db, contentId).filter((t) => !isLeftOut(t) && todo.some((x) => x.id === t.id));
 
 /** The sound levels of the takes that are asked with the general hint: his own recording in Hindi or Hinglish (a script says itself what he says). */
 async function levelsForHint(pkg, todo, heartbeat) {
@@ -296,7 +304,7 @@ function heardThere(res, levels) {
 }
 
 /** The takes heard on Kaggle: { transcribed, cleanup }, or null when the week of the account he chose is nearly used (its name in the log). */
-async function hearOnKaggle({ db, secrets, settings, contentId, pkg, todo, kept, log, heartbeat, kaggleClient, asr, over }) {
+async function hearOnKaggle({ db, secrets, settings, contentId, pkg, todo: asked, kept, log, heartbeat, kaggleClient, asr, over }) {
   const kaggle = kaggleClient ?? await kaggleFor({ secrets, settings, role: 'transcribe', timeoutMs: 120_000 });
   const clientForOwner = kaggleClient ? null : (who) => kaggleForOwner({ db, secrets, owner: who, timeoutMs: 120_000 });
   // Asked once: the leftovers sweep and the weekly meter both need the account this client is.
@@ -311,7 +319,9 @@ async function hearOnKaggle({ db, secrets, settings, contentId, pkg, todo, kept,
   // 29 Oct 2026: pass alignerSource so the kernel attaches the Hindi aligner weights notebook.
   // A bare slug is resolved inside transcribeOnKaggle against the run's whoami() owner.
   const alignerSource = settings.production.captions.alignerSource || null;
-  const levels = await levelsForHint(pkg, todo, heartbeat);
+  const levels = await levelsForHint(pkg, asked, heartbeat);
+  const todo = stillIn(db, contentId, asked);
+  if (!todo.length) return { transcribed: 0, cleanup: null };
   log(`${todo.length} take(s) go to Kaggle`, { progress: { step: 'hear', where: 'kaggle', files: todo.length } });
   let ran;
   try {
@@ -330,9 +340,11 @@ async function hearOnKaggle({ db, secrets, settings, contentId, pkg, todo, kept,
 }
 
 /** The takes heard on this PC, one after another; one that fails is named and the next goes on. Returns how many got words. */
-async function hearHere({ db, todo, pkg, settings, kept, log, heartbeat, hear, measured }) {
+async function hearHere({ db, contentId, todo, pkg, settings, kept, log, heartbeat, hear, measured }) {
   let transcribed = 0;
-  for (const [i, take] of todo.entries()) {
+  for (const [i, { id }] of todo.entries()) {
+    const [take] = stillIn(db, contentId, [{ id }]);
+    if (!take) continue;
     const from = Date.now();
     log(`take ${take.original_name}: its words are found on this PC`, hearStep(todo, i, measured ? hearSpeed(db) : null));
     let heard;
@@ -355,15 +367,16 @@ const withOfflineModel = (settings) => ({ ...settings, production: { ...settings
 
 /**
  * Job 'takes.transcribe': every take of the video without a transcript gets one (and the takes named in `again`, a
- * new one: an older transcript that missed some of his speech; with `only`, just those takes), and every take its look and sound. `asr`, `hear`,
+ * new one: an older transcript that missed some of his speech; with `only`, just those takes), and every take its look and sound. A take he left out
+ * whole is not listened to, whoever named it. `wrote`: told of each take's new words. `asr`, `hear`,
  * `hearAgain`, `kaggleClient`, `measure`, `localReady`, `over` are for the tests. Returns { transcribed, where, cleanup, notKept: ["take: why"],
- * unheard: [{ take, takeId, seconds }] } (where: 'kaggle', 'local' = the offline model, 'pc' = the small one, null = nothing to hear;
+ * unheard: [{ take, takeId, seconds }], heardMore? } (transcribed and heardMore: the takes that got new words; where: 'kaggle', 'local' = the offline model, 'pc' = the small one, null = nothing to hear;
  * weekUsed: true when Kaggle had no hours left).
  */
-export async function transcribeTakes({ db, secrets, settings, contentId, again = [], only = null, log = () => {}, heartbeat = () => {}, kaggleClient = null, asr = transcribeOnKaggle, hear = hearOnPc, hearAgain = hearMissed, measure = unheardSpeech, localReady = fasterWhisperFiles, over = (d, s, owner) => Boolean(owner) && overBudget(d, s, owner) }) {
+export async function transcribeTakes({ db, secrets, settings, contentId, again = [], only = null, log = () => {}, heartbeat = () => {}, wrote = () => {}, kaggleClient = null, asr = transcribeOnKaggle, hear = hearOnPc, hearAgain = hearMissed, measure = unheardSpeech, localReady = fasterWhisperFiles, over = (d, s, owner) => Boolean(owner) && overBudget(d, s, owner) }) {
   const pkg = editablePackage(db, contentId, { asStored: true });
   assertDiskSpace(paths.data);
-  const kept = keeper(db, log);
+  const kept = keeper(db, log, wrote);
   const { notKept } = kept;
   // `only`: these takes and no other (a Studio recording on its own way through AI Edit sends just its own take).
   const limit = Array.isArray(only) ? new Set(only) : null;
@@ -372,8 +385,8 @@ export async function transcribeTakes({ db, secrets, settings, contentId, again 
   for (const { take, err } of unread.filter((u) => asked(u.take.id))) kept.failed(take, err, 'unread');
   const redo = new Set(Array.isArray(again) ? again : []);
   const todo = takesToHear(db, contentId, pkg, redo).filter((t) => asked(t.id) && !unread.some((u) => u.take.id === t.id));
-  const missed = () => markUnheard(db, contentId, { asked, log, measure, hearAgain: localReady() ? hearAgain : null, language: pkg.language });
-  if (!todo.length) return { transcribed: 0, where: null, cleanup: null, notKept, unheard: await missed() };
+  const missed = () => markUnheard(db, contentId, { asked, log, measure, hearAgain: localReady() ? hearAgain : null, language: pkg.language, wrote });
+  if (!todo.length) return { transcribed: 0, where: null, cleanup: null, notKept, ...await missed() };
   // His recordings' sound goes to Kaggle only when he turned the cloud on himself (Setup → Advanced, Kaggle), on the
   // account he chose for transcriptions (Operations → Costs); an account whose week is nearly used sends it to this PC.
   const offline = settings.production.timing?.method === 'faster-whisper';
@@ -385,7 +398,7 @@ export async function transcribeTakes({ db, secrets, settings, contentId, again 
   if (!offline && (kaggleClient || cloudConfigured(settings, secrets, 'transcribe'))) {
     try {
       const ran = await hearOnKaggle({ db, secrets, settings, contentId, pkg, todo, kept, log, heartbeat, kaggleClient, asr, over });
-      if (ran) return { transcribed: ran.transcribed, where: 'kaggle', cleanup: ran.cleanup, notKept, unheard: await missed() };
+      if (ran) return { transcribed: ran.transcribed, where: 'kaggle', cleanup: ran.cleanup, notKept, ...await missed() };
       weekUsed = true;
     } catch (err) {
       assertJobActive();
@@ -397,8 +410,8 @@ export async function transcribeTakes({ db, secrets, settings, contentId, again 
   // Without Kaggle the offline model hears them when it is installed: good enough to cut on, as this PC's small model is not.
   if (offline) log('offline faster-whisper selected: takes stay on this PC; CPU int8, no Kaggle or cloud fallback');
   else log(`${weekUsed ? 'no Kaggle hours left this week' : brokeOff ? 'Kaggle broke off' : 'the cloud is off (Setup → Advanced, Kaggle)'}: the takes are transcribed on this PC with ${local ? 'the offline model' : 'Whisper (weaker on Hinglish)'}`, null, 'warn');
-  const transcribed = await hearHere({ db, todo: todo.filter((t) => !better(t)), pkg, settings: local ? withOfflineModel(settings) : settings, kept, log, heartbeat, hear, measured: local });
-  return { transcribed, where: local ? 'local' : 'pc', cleanup: null, notKept, unheard: await missed(), ...(weekUsed ? { weekUsed } : {}) };
+  const transcribed = await hearHere({ db, contentId, todo: todo.filter((t) => !better(t)), pkg, settings: local ? withOfflineModel(settings) : settings, kept, log, heartbeat, hear, measured: local });
+  return { transcribed, where: local ? 'local' : 'pc', cleanup: null, notKept, ...await missed(), ...(weekUsed ? { weekUsed } : {}) };
 }
 
 /** Preserve the recognizer provenance when local/cloud takes are joined. */
@@ -448,18 +461,22 @@ const plannable = (db, contentId) => takesOf(db, contentId).map((t) => ({ t, tr:
  * Job 'takes.plan': plan the joins and save the plan with the script (a new version, no render).
  * Returns { versionNo, by, missing: [point numbers no take has] }.
  */
-export async function planJoins({ db, secrets, settings, contentId, jobId = null, log = () => {}, call = structuredCall }) {
+export async function planJoins({ db, secrets, settings, settingsNow = () => settings, contentId, asked = null, jobId = null, log = () => {}, call = structuredCall }) {
   const pkg = editablePackage(db, contentId, { asStored: true });
   const startVersion = currentVersion(db, contentId).id;
   const takes = plannable(db, contentId);
   if (!takes.length) throw invalid('No take has a transcript yet: transcribe the takes first');
   const words = takes.reduce((n, t) => n + t.words.length, 0);
   if (words > MAX_WORDS) throw invalid(`The takes hold ${words} words; the app reads at most ${MAX_WORDS}: leave out takes you will not use`);
-  // A first edit is planned line by line whatever the engine: a plan per point would forget where each line was said.
-  if (isFirstEdit(pkg.takePlan) || (settings.aiEdit?.engine ?? LINES_ENGINE) === LINES_ENGINE) return planLines({ db, contentId, pkg, startVersion, log });
+  // A first edit is planned line by line whatever the engine: a plan per point would forget where each line was said. So is every other video
+  // of his own words: without its lines the app would not know which of them he left out.
+  if (isFirstEdit(pkg.takePlan) || holdsHisWords(db, contentId) || (settings.aiEdit?.engine ?? LINES_ENGINE) === LINES_ENGINE) return planLines({ db, contentId, pkg, startVersion, log });
   const ai = await editAiSettings({ settings, secrets });
+  const sameTakes = sameTakesCheck(db, contentId);
+  const asAsked = asked && askedCheck({ db, contentId, asked, settings, settingsNow, heard: true });
+  const check = () => { assertUnchanged(db, contentId, startVersion, 'The script changed while the takes were being chosen: choose them again'); asAsked?.(); sameTakes(); };
   const exclude = Object.fromEntries(takes.map((t) => [t.id, t.exclude]));
-  const plan = await planTakes({ scenes: pkg.scenes, takes, exclude, log, preferences: editPreferences(db, getBrandMemory(db)), call: ai.none ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, ...a }) });
+  const plan = await planTakes({ scenes: pkg.scenes, takes, exclude, log, preferences: editPreferences(db, getBrandMemory(db)), call: !call || ai.none || !nothingLeftOut(db, contentId, pkg) ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, check, ...a }) });
   // He may have changed the script meanwhile (the AI review takes a while): never save over that.
   assertUnchanged(db, contentId, startVersion, 'The script changed while the takes were being chosen: choose them again');
   const v = addVersion(db, contentId, { ...pkg, takePlan: { madeAt: nowIso(), by: truncate(plan.by, 120), points: plan.points } }, { createdBy: 'takes', note: `Takes planned (${truncate(plan.by, 60)})`, actor: 'system' });

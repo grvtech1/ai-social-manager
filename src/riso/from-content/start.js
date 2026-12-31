@@ -1,5 +1,7 @@
 // "Riso reel" on the video page: may this video become one, and the episode + job that make it. The reel folder itself is the job's work
 // (src/jobs/riso-from-content.js). A second press on the same script version finds the same episode.
+import { askedNow } from '../../content/his-words.js';
+import { getSettings } from '../../core/settings.js';
 import { AppError } from '../../core/errors.js';
 import { enqueue } from '../../jobs/queue.js';
 import { activeApproval, currentVersion, getItem } from '../../content/store.js';
@@ -78,7 +80,7 @@ const reelSentAs = (db, contentId, versionId) => db.get(
 )?.id ?? null;
 
 /** Queues the reel of the video's current script: { episodeId, stepId, jobId, reused }. */
-export function startFromContent(db, contentId, engineSha, { restart = false } = {}) {
+export function startFromContent(db, contentId, engineSha, { restart = false, settings = getSettings(db) } = {}) {
   return db.tx(() => {
     const { item, version } = versionToUse(db, contentId);
     const sent = reelSentAs(db, contentId, version.id);
@@ -94,7 +96,7 @@ export function startFromContent(db, contentId, engineSha, { restart = false } =
     const step = insertStep(db, { episodeId: episode.id, kind: 'stills', status: 'queued', inputKey: `${KEY}${version.id}`, engineSha });
     updateStep(db, step.id, { status: 'queued', resultJson: { estimated: true, contentId, versionId: version.id } });
     // no contentId in the payload: the video page would show the video as busy
-    const job = enqueue(db, { type: JOB_TYPE, payload: { stepId: step.id }, maxAttempts: 1 });
+    const job = enqueue(db, { type: JOB_TYPE, payload: { stepId: step.id, asked: askedNow(db, settings, contentId) }, maxAttempts: 1 });
     db.run('UPDATE riso_steps SET job_id = ? WHERE id = ?', job.id, step.id);
     return { episodeId: episode.id, stepId: step.id, jobId: job.id, reused: false };
   });

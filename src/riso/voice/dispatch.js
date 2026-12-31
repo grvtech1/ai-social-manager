@@ -16,7 +16,8 @@ import { createKaggleClient } from '../../cloud/kaggle.js';
 import { ACCOUNT_SLOTS, OWNERS_KEY, kaggleForOwner, overBudget, recordUsage, KAGGLE_OWNER } from '../../cloud/accounts.js';
 import { cleanupKaggle } from '../../cloud/kaggle-cleanup.js';
 import { enqueue } from '../../jobs/queue.js';
-import { getRisoVoiceRun, updateRisoRun, unitsSha, RISO_ACTIVE } from './launch.js';
+import { assertNotHisReel, getRisoVoiceRun, updateRisoRun, unitsSha, RISO_ACTIVE } from './launch.js';
+import { readManifest } from '../from-content/folder.js';
 import { updateStep } from '../steps-store.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -263,7 +264,8 @@ export async function dispatchRisoVoiceRun({ db, secrets, settings, runId, log =
     // LOW 11: Cancel check BEFORE uploading blobs — the user cancelled but blobs are already staged.
     if (!advance(db, runId, ['uploading'], { status: 'uploading' })) return { status: 'cancelled' };
 
-    // Upload the data files (lines, ref clip, ref text).
+    // Upload the data files (lines, ref clip, ref text). Never what he said himself: asked right before the words leave.
+    assertNotHisReel(db, run.episode_id, readManifest(path.join(resolvedRoot, stepRow.reel_rel))?.contentId);
     const [tokLines, tokRef, tokRefText] = await Promise.all([
       kaggle.uploadFile(linesFile, 'lines.json'),
       kaggle.uploadFile(refClip, 'ref.wav'),

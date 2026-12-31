@@ -1,9 +1,10 @@
 // riso.from_content job: a video's script -> a Riso reel folder -> one still a line. No voice: the timing is an estimate.
-// Payload: { stepId } (a stills step; its result_json names the video and the script version, src/riso/from-content/start.js).
+// Payload: { stepId, asked } (asked: what his press was about, his-words.js askedNow; a stills step; its result_json names the video and the script version, src/riso/from-content/start.js).
 import fs from 'node:fs';
 import path from 'node:path';
 import { structuredCall } from '../ai/llm.js';
 import { paths } from '../config.js';
+import { askedCheck, assertSameWords, saidPackage, sameTakesCheck } from '../content/his-words.js';
 import { getVersion } from '../content/store.js';
 import { AppError, IntegrationError } from '../core/errors.js';
 import { localTools } from '../core/local-tools.js';
@@ -80,7 +81,7 @@ async function takeStills(args, { capture, sheet }) {
   }
 }
 
-async function work({ step, episode, notes, scratchDir, reelsRoot, ctx, opts, phase }) {
+async function work({ step, episode, notes, asked, scratchDir, reelsRoot, ctx, opts, phase }) {
   const { db, secrets, signal, log } = ctx;
   assertReelsRoot(reelsRoot);
   const settings = ctx.getSettings();
@@ -89,13 +90,17 @@ async function work({ step, episode, notes, scratchDir, reelsRoot, ctx, opts, ph
   const engine = { sha: pack.sha12, dir: path.join(paths.data, 'riso-engine', pack.sha12) };
   const tools = localTools();
   const risoWorkDir = opts._risoWorkDir ?? tools.risoWorkDir;
-  const call = opts._call ?? ((args) => structuredCall({ db, secrets, settings: freeAi(settings), task: 'riso_from_content', contentId: notes.contentId, ...args }));
+  const sameTakes = sameTakesCheck(db, notes.contentId);
+  const asAsked = askedCheck({ db, contentId: notes.contentId, asked, settings, settingsNow: ctx.getSettings });
+  const check = () => { assertSameWords(db, notes.contentId, notes.versionId); asAsked(); sameTakes(); }; // of an edit he has changed since, nothing is made
+  check();
+  const call = opts._call ?? ((args) => structuredCall({ db, secrets, settings: freeAi(settings), task: 'riso_from_content', contentId: notes.contentId, check, ...args }));
   const meta = { slug: episode.reel_rel, series: episode.series, number: episode.number, title: episode.title, contentId: notes.contentId, versionId: notes.versionId };
   const reelDir = path.join(reelsRoot, meta.slug);
   const snapDir = path.join(scratchDir, 'snap');
   const stageDir = reelMadeFor(reelsRoot, meta)
     ? await rebuildFolder({ reelDir, snapDir, engine, risoWorkDir, signal })
-    : await makeFolder({ reelsRoot, meta, pkg: getVersion(db, notes.versionId).package, engine, snapDir, risoWorkDir, series: settings.brand.name, call, signal, log, phase });
+    : await makeFolder({ reelsRoot, meta, pkg: saidPackage(db, notes.contentId, getVersion(db, notes.versionId).package), engine, snapDir, risoWorkDir, series: settings.brand.name, call, signal, log, phase });
   phase('stills');
   signal?.throwIfAborted();
   const appStillsDir = path.join(reelDir, 'app', 'stills', step.id);
@@ -111,7 +116,7 @@ async function work({ step, episode, notes, scratchDir, reelsRoot, ctx, opts, ph
  * Run the job. ctx = { db, secrets, getSettings, log, signal }.
  * opts are for tests: _reelsRoot, _risoWorkDir, _call (the AI), _capture and _buildSheet (the camera).
  */
-export async function risoFromContentJob({ stepId }, { log = () => {}, ...rest }, opts = {}) {
+export async function risoFromContentJob({ stepId, asked = null }, { log = () => {}, ...rest }, opts = {}) {
   const ctx = { ...rest, log };
   const { db } = ctx;
   if (!ctx.getSettings().risoReels?.enabled) throw new AppError('riso_disabled', 'Turn on Riso reels in Settings first.', { status: 409 });
@@ -125,7 +130,7 @@ export async function risoFromContentJob({ stepId }, { log = () => {}, ...rest }
   fs.rmSync(scratchDir, { recursive: true, force: true });
   try {
     phase('script');
-    const result = await work({ step, episode, notes, scratchDir, reelsRoot: opts._reelsRoot ?? reelsProjectsRoot(), ctx, opts, phase });
+    const result = await work({ step, episode, notes, asked, scratchDir, reelsRoot: opts._reelsRoot ?? reelsProjectsRoot(), ctx, opts, phase });
     updateStep(db, stepId, { status: 'done', resultJson: { ...notes, ...result }, error: null });
     log(`Riso stills done: ${result.count}`);
     return result;

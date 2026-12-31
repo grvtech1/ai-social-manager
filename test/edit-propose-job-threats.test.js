@@ -121,7 +121,7 @@ test('the call carries text only: no image, no frame, no base64, no data URL, no
   const ai = mockAi(answer(GOOD.pace));
   await proposeEdits(runArgs(f, ai));
   const { db: _db, secrets: _secrets, settings: _settings, schema: _schema, ...rest } = ai.calls[0];
-  assert.deepEqual(Object.keys(rest).sort(), ['contentId', 'jobId', 'schemaName', 'system', 'task', 'user']);
+  assert.deepEqual(Object.keys(rest).sort(), ['check', 'contentId', 'jobId', 'schemaName', 'system', 'task', 'toldNow', 'user']);
   const text = JSON.stringify(rest);
   assert.ok(!/data:|image_url|inline_data|base64|\.mp4|\.png|\.jpg|\.wav/i.test(text));
   assert.ok(!/[A-Za-z0-9+/=]{120,}/.test(text), 'no long encoded run');
@@ -129,7 +129,7 @@ test('the call carries text only: no image, no frame, no base64, no data URL, no
 });
 
 test('resource caps: 1,000 caption cues are cut to the first 400, the proposal says so, and the prompt stays small', async () => {
-  const cues = Array.from({ length: 1000 }, (_, i) => ({ id: `c${i}`, start: i * 0.05, end: i * 0.05 + 0.04, text: `word${i}` }));
+  const cues = Array.from({ length: 1000 }, (_, i) => ({ id: `c${i}`, start: i * 0.05, end: i * 0.05 + 0.04, text: 'so today' })); // the video says it, so each one is told
   const f = jobFixture({ patch: (pkg) => ({ ...pkg, editSettings: { ...pkg.editSettings, captions: { cues } } }) });
   const ai = mockAi(answer(GOOD.pace));
   const result = await proposeEdits(runArgs(f, ai));

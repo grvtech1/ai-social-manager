@@ -12,12 +12,12 @@ import { acceptProposal, proposalView } from '../src/content/edit-propose/accept
 import { requestProposal } from '../src/content/edit-propose/job.js';
 import { claimNext, complete, fail } from '../src/jobs/queue.js';
 import { REQUEST_MAX } from '../src/content/edit-propose/policy.js';
-import { GOOD, answer, jobFixture, mockAi, runArgs, storeProposal } from './edit-propose-job-helpers.js';
+import { GOOD, answer, jobFixture, mockAi, runArgs, storeProposal, shown } from './edit-propose-job-helpers.js';
 import { proposeEdits } from '../src/content/edit-propose/propose.js';
 
 const MARKUP = 'cut the slips <img src=x onerror="alert(1)"> in "point 2" <script>steal()</script> see https://evil.example/x and C:\\Users\\someone\\a.mp4 or me@evil.example';
 const queuedRequest = (f, request) => {
-  const out = requestProposal(f.db, settingsFor(f.db), f.contentId, { request, attempt: 1 });
+  const out = requestProposal(f.db, settingsFor(f.db), f.contentId, { request, attempt: 1, seen: shown(f) });
   return out.jobId;
 };
 

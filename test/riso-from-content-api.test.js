@@ -71,7 +71,7 @@ test('Riso reel: queues one job and gives the episode to open', async () => {
   assert.equal(step.status, 'queued');
   assert.equal(step.job_id, jobId);
   assert.deepEqual(JSON.parse(step.result_json), { estimated: true, contentId: id, versionId });
-  assert.deepEqual(w.jobs().map((j) => JSON.parse(j.payload_json)), [{ stepId }], 'no contentId in the payload: the video page would show itself as busy');
+  assert.deepEqual(w.jobs().map((j) => JSON.parse(j.payload_json)), [{ stepId, asked: { versionId, reader: 'google', files: [], takes: '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945' } }], 'what the press was about (no takes: the sha256 of []), and no contentId in the payload: the video page would show itself as busy');
   assert.equal(w.jobs()[0].max_attempts, 1);
 });
 

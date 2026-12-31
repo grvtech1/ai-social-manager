@@ -20,8 +20,8 @@ const JOB_SIDE = new Set(['propose.js', 'accept.js', 'context.js', 'job.js']);
 const FILES = fs.readdirSync(DIR).filter((f) => f.endsWith('.js') && !JOB_SIDE.has(f));
 const REQUEST = 'cut the slips in point 2 and fix caption spelling';
 
-test('the propose core imports only the editor schemas, errors, util, the zero-import prompt wrapper and itself', () => {
-  const allowed = new Set(['zod', '../edit-project.js', '../../core/errors.js', '../../core/util.js', '../../ai/untrusted.js']);
+test('the propose core imports only the editor schemas, errors, util, the zero-import prompt wrapper, what a recording still says (pure) and itself', () => {
+  const allowed = new Set(['zod', '../edit-project.js', '../said-words.js', '../../core/errors.js', '../../core/util.js', '../../ai/untrusted.js']);
   assert.ok(FILES.length >= 7, FILES.join());
   for (const file of FILES) {
     const source = fs.readFileSync(path.join(DIR, file), 'utf8');
@@ -164,7 +164,7 @@ test('garbage project and context never throw (800 seeded cases)', () => {
       try {
         const inputs = buildInputs(project, ctx, REQUEST);
         if (inputs.moveAllowed !== free || (!free && /point\.move/.test(buildPrompt(inputs).system))) failures.push(`${i}: move offered though the order was not known to be free`);
-      } catch (err) { if (err?.code !== 'validation_failed') failures.push(`${i}: buildInputs threw ${err?.message}`); }
+      } catch (err) { if (!['validation_failed', 'words_unsure'].includes(err?.code)) failures.push(`${i}: buildInputs threw ${err?.message}`); }
     } catch (err) {
       failures.push(`${i}: threw ${err?.message}`);
     }

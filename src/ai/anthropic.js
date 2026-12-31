@@ -26,9 +26,15 @@ function mapError(err) {
  * One structured call. Returns validated data plus token usage. The schema is enforced by the
  * API (output_config.format) and re-checked locally; a 400 on the schema retries once with
  * prompt-only JSON instructions so an unsupported constraint never blocks the pipeline.
+ * beforeSend throws when the request may no longer be sent: it runs before each one, the client's own second tries too.
  */
-export async function anthropicStructured({ apiKey, model, effort, maxTokens, system, user, schema, fallbacks }) {
-  const client = new Anthropic({ apiKey, maxRetries: 2, timeout: 180_000 });
+export async function anthropicStructured({ apiKey, model, effort, maxTokens, system, user, schema, fallbacks, beforeSend = () => {} }) {
+  let stopped = null;
+  const send = async (...request) => {
+    try { beforeSend(); } catch (err) { stopped = err; throw err; }
+    return fetch(...request);
+  };
+  const client = new Anthropic({ apiKey, maxRetries: 2, timeout: 180_000, fetch: send });
   const base = { model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] };
 
   async function call(withFormat) {
@@ -44,12 +50,13 @@ export async function anthropicStructured({ apiKey, model, effort, maxTokens, sy
   try {
     response = await call(true);
   } catch (err) {
+    if (stopped) throw stopped;
     if (err instanceof Anthropic.BadRequestError && /output_config|format|schema/i.test(err.message)) {
       usedFormat = false;
       try {
         response = await call(false);
       } catch (inner) {
-        throw mapError(inner);
+        throw stopped ?? mapError(inner);
       }
     } else {
       throw mapError(err);

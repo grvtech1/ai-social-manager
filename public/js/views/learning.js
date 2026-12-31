@@ -103,6 +103,6 @@ function loopCard(st) {
       <p class="small muted">${st.scoredPosts} scored post(s) · computed ${fmtDate(st.computedAt)}</p>
       <div class="grid g2"><div><h3>Series</h3>${st.series.length ? html`<table><tbody>${st.series.map((x) => html`<tr><td>${x.name}</td><td class="num">${x.n} posts</td><td class="num">score ${x.mean}</td><td>${x.ready ? badge(x.weight > 1 ? 'pass' : x.weight < 1 ? 'warn' : '', `${x.weight}× in the calendar`) : html`<span class="muted small">needs ${st.minPosts} posts</span>`}</td></tr>`)}</tbody></table>` : html`<p class="muted small">No scored posts yet.</p>`}</div>
       <div><h3>Hook angles</h3>${st.hooks.length ? html`<table><tbody>${st.hooks.map((x) => html`<tr><td>${x.name}</td><td class="num">${x.n} posts</td><td class="num">score ${x.mean}</td></tr>`)}</tbody></table>` : html`<p class="muted small">No scored posts yet.</p>`}
-      <p class="small">${st.preferredHookAngle ? html`Preferred when available: <strong>${st.preferredHookAngle}</strong>` : "No clear hook winner yet — hooks follow each idea's own recommendation."}</p></div></div>
+      <p class="small">For you to look at only: hooks follow each idea's own recommendation.</p></div></div>
       ${weights.length ? '' : html`<p class="help">No series has enough posts to change the plan yet.</p>`}`}</div>`;
 }

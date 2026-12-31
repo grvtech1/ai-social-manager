@@ -30,7 +30,7 @@ test('switched off: the panel says in two sentences what it does and where his w
   const { p } = await screen(t);
   assert.equal(reads(p, '/proposal') + reads(p, '/api/secrets'), 0, 'nothing is asked before he opens it');
   await p.click({ askfor: 'open' });
-  assert.match(panel(p), /<p class="afc-off">You write what should be different and get a list of changes to tick\. Your wish and everything you say in the takes of this video go to Google(&#39;|')s free AI as text, never the picture or the sound\.<\/p>/);
+  assert.match(panel(p), /<p class="afc-off">You write what should be different and get a list of changes to tick\. Google(&#39;|')s free AI reads your request, the words kept in this edit, matching captions, and a caption you typed for a sentence that still matches, never the picture or the sound\.<\/p>/);
   assert.match(panel(p), SWITCH);
   assert.doesNotMatch(panel(p), /<textarea|href=/, 'no form yet, and nothing sends him away');
   assert.equal(reads(p, '/proposal'), 0);

@@ -15,10 +15,11 @@ const fill = (template, n) => template.replace('{n}', () => String(n));
 const FRESH = { model: NONE, proposalId: null, picked: [], misfits: {}, general: [], notice: '', error: '', retry: null, busy: false, slow: false, timedOut: false, watching: false, attempt: 1 };
 
 class Panel {
-  constructor(el, { id, onApplied, video, pollMs, slowMs, capMs, backoffAfterMs, slowPollMs }) {
-    Object.assign(this, { el, base: `/api/content/${encodeURIComponent(id)}/editor`, onApplied, video, pollMs, slowMs, capMs, backoffAfterMs, slowPollMs });
+  constructor(el, { id, onApplied, video, draft, pollMs, slowMs, capMs, backoffAfterMs, slowPollMs }) {
+    Object.assign(this, { el, base: `/api/content/${encodeURIComponent(id)}/editor`, onApplied, video, draft, pollMs, slowMs, capMs, backoffAfterMs, slowPollMs });
     this.startedAt = null;                 // when the job being watched was first seen: the 5-minute cap counts from here
     this.st = FRESH;
+    this.shown = null;                     // who the panel says reads his words, of which files, with the server's mark of the takes: sent with an ask
     this.timer = null;
     this.slowTimer = null;
     this.stopPlay = null;
@@ -64,7 +65,7 @@ class Panel {
       <form class="sg-form" data-sg-form novalidate>
         <label class="sg-label" for="sg-request">${S.requestLabel}</label>
         <textarea id="sg-request" data-sg-request maxlength="${SUGGEST_LIMITS.ASK_MAX}" rows="2" placeholder="${S.requestPlaceholder}" aria-describedby="sg-hint"></textarea>
-        <p class="help sg-hint" id="sg-hint"><strong>${S.freeLabel}.</strong> ${S.askHint}</p>
+        <p class="help sg-hint" id="sg-hint"><span data-sg-reader></span> ${S.askHint}</p>
         <button class="btn primary" type="submit" data-sg-ask>${S.askBtn}</button>
       </form>
       <p class="sg-statusline"><span class="spin" aria-hidden="true" data-sg-spin hidden></span><span class="sg-status" role="status" aria-live="polite" data-sg-status></span></p>
@@ -103,11 +104,22 @@ class Panel {
     }
   }
 
+  /** Who reads his words, said as the server says it now. What an ask sends is what stands here, never something newer. */
+  paintReader({ reader, files, takes }) {
+    const named = Object.hasOwn(S.reads, reader);
+    this.shown = named ? { reader, files, takes } : null;
+    this.noAi = ['noKey', 'billed'].includes(reader);
+    const line = this.q('[data-sg-reader]');
+    if (line) mount(line, html`<strong>${reader === 'google' ? S.freeLabel : reader === 'here' ? S.hereLabel : S.noneLabel}.</strong> ${named ? S.reads[reader] : ''}`);
+  }
+
   /** A proposal view arrived (probe, poll or re-read): still asking, or settled. */
   take(view, watchedBefore = this.st.watching) {
+    this.paintReader(view ?? {});
     const model = suggestionModel(view);
     if (model.phase === 'asking') { this.asking(model); return; }
     this.stopPolling();
+    this.mine = null;
     const lost = model.phase === 'none' && watchedBefore;
     const settled = lost ? { ...model, phase: 'failed', detail: S.failedLost } : model;
     this.set({ ...FRESH, attempt: this.st.attempt, notice: this.st.notice, error: this.st.error, model: settled, proposalId: view?.id ?? null, retry: settled.phase === 'failed' ? 'ask' : null }, true);
@@ -175,14 +187,18 @@ class Panel {
 
   async ask(request, attempt) {
     if (this.st.busy || this.st.watching) return; // a job is running: a second click would only hand back the same job
+    if (this.noAi) { this.set({ error: S.errors.suggest_no_ai, notice: '', retry: null }); return; } // it names no reader: nothing is sent
     this.set({ busy: true, error: '', notice: '', retry: null, attempt }, true);
     try {
-      await api('POST', this.url('propose'), { request, attempt });
+      const { alreadyRunning } = await api('POST', this.url('propose'), { request, attempt, ...this.draft(), ...this.shown });
       if (this.disposed) return;
       this.set({ busy: false });
+      if (alreadyRunning) { this.mine = request; this.set({ attempt: attempt - 1 }); await this.reread(); return; } // another wish is worked on: that one is shown, his own was not sent and stays in the box
       this.asking({ ...NONE, phase: 'asking', request });
     } catch (err) {
       this.actionError(err, '[data-sg-ask]');
+      if (['suggest_files_changed', 'reader_changed'].includes(err?.code)) this.reread(); // the panel says again who reads what; he presses again himself
+      if (err?.code === 'suggest_stale') this.onApplied(); // the edit moved on in another window: the page reads it again
     }
   }
 
@@ -273,7 +289,7 @@ class Panel {
   statusText() {
     const { model, notice, slow, timedOut, watching } = this.st;
     if (timedOut) return S.timedOut;
-    if (watching) return slow ? S.slow : S.asking;
+    if (watching) return this.mine && this.mine !== model.request ? S.otherRuns : slow ? S.slow : S.asking;
     if (model.phase === 'ready') return model.summary;
     if (model.phase === 'stale') return S.staleMessage;
     if (model.phase === 'accepted' || model.phase === 'skipped') return S.usedMessage;
@@ -330,7 +346,7 @@ class Panel {
 }
 
 /** Mount the panel on `el` (a section that stays empty and hidden unless the server says the feature is on). */
-export function mountSuggest(el, { id, onApplied = () => {}, video = () => null, pollMs = SUGGEST_LIMITS.POLL_MS, slowMs = SUGGEST_LIMITS.SLOW_MS, capMs = POLL_LIMITS.CAP_MS, backoffAfterMs = POLL_LIMITS.BACKOFF_AFTER_MS, slowPollMs = POLL_LIMITS.SLOW_POLL_MS } = {}) {
-  const panel = new Panel(el, { id, onApplied, video, pollMs, slowMs, capMs, backoffAfterMs, slowPollMs });
+export function mountSuggest(el, { id, onApplied = () => {}, video = () => null, draft = () => null, pollMs = SUGGEST_LIMITS.POLL_MS, slowMs = SUGGEST_LIMITS.SLOW_MS, capMs = POLL_LIMITS.CAP_MS, backoffAfterMs = POLL_LIMITS.BACKOFF_AFTER_MS, slowPollMs = POLL_LIMITS.SLOW_POLL_MS } = {}) {
+  const panel = new Panel(el, { id, onApplied, video, draft, pollMs, slowMs, capMs, backoffAfterMs, slowPollMs });
   return { ready: panel.start(), destroy: () => panel.destroy() };
 }

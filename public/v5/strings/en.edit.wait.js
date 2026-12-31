@@ -58,6 +58,6 @@ export const NOWORDS = Object.freeze({
   leftOut: 'Left out: {names}. You can put it back on ',
   leftOutMany: 'Left out: {names}. You can put them back on ',
   stays: '{telling} Your own edit stays as it is. You can choose them on ',
-  aiNotAsked: 'This edit was made with simple rules. Google\'s AI did not read your words, because the app had not told you that it would. To ask it, press "Write the words again" in ',
+  aiNotAsked: 'This edit was made with simple rules. Google\'s AI did not read your words, because the app had not told you that it would. To ask it, press "Write the words again" on each take in ',
   takes: 'Your takes',
 });

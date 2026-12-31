@@ -96,6 +96,24 @@ test('his own edit stays: the page is read again and says that new tellings are 
   assert.match(String(p.part.row()), /href="#\/takes\/cnt_1"/);
 });
 
+test('something changed since the page was read: refused, the page is read again, and the next press is about what is there now', async () => {
+  const refused = Object.assign(new Error('Who reads your words has changed since you asked'), { status: 409 });
+  const asked = [];
+  let s = { reason: '', raw: { takes: { ...takesWith(one), reader: 'google', asks: 'before' } } };
+  const calls = { hear: async (...args) => { asked.push(args.slice(2)); if (asked.length === 1) throw refused; }, takes: async () => null };
+  const stop = new AbortController();
+  const part = createNoWords({ calls, id: 'cnt_1', state: () => s, draw() {}, signal: stop.signal, timers: { setTimeout: () => 1 }, reopen: async () => {},
+    load: async () => { s = { reason: '', raw: { takes: { ...takesWith(one), reader: 'here', asks: 'now' } } }; } });
+  const settle = () => new Promise((r) => setTimeout(r, 2));
+  part.click({ nowords: 'again' });
+  await settle();
+  assert.match(text(part.row()), /Who reads your words has changed/);
+  part.click({ nowords: 'again' });
+  await settle();
+  assert.deepEqual(asked, [['google', null, 'before'], ['here', null, 'now']]);
+  stop.abort();
+});
+
 test('it still has no words: the row is back with the new reason and its buttons', async () => {
   const p = page({ takes: takesWith(one), answers: [takesWith(one, { status: 'succeeded', result: { editReady: true, unchanged: true } })] });
   p.part.click({ nowords: 'again' });

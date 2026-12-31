@@ -85,8 +85,15 @@ test('a change suggestion reads the whole point of a recording, and 400 letters 
   const read = (method, provider) => {
     const project = structuredClone(makeProject());
     project.package.generation = { ...project.package.generation, method, provider };
-    project.package.scenes[0].narration = 'long '.repeat(300).trim();
-    return buildInputs(project, makeCtx(), 'cut the slips in point 1').points[0].narration.length;
+    const scene = project.package.scenes[0];
+    scene.narration = 'long '.repeat(300).trim();
+    // What a recording says is read from the heard words of its kept sentences: here the point is one long one.
+    const line = project.package.takePlan.lines.find((l) => l.sceneId === scene.id);
+    project.package.takePlan = { ...project.package.takePlan, wordCuts: [], lines: [{ ...line, status: 'kept', text: scene.narration }] };
+    const step = (line.end - line.start) / 300;
+    const words = Array.from({ length: 300 }, (_, i) => ({ text: 'long', start: line.start + i * step, end: line.start + (i + 1) * step }));
+    const ctx = makeCtx();
+    return buildInputs(project, { ...ctx, takes: { ...ctx.takes, [line.takeId]: { ...ctx.takes[line.takeId], words } } }, 'cut the slips in point 1').points[0].narration.length;
   };
   assert.equal(read('manual', 'recording'), 1499);
   assert.ok(read('ai', 'gemini') <= 400);

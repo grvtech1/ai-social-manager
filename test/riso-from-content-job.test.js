@@ -49,7 +49,7 @@ function world({ enabled = true, narrations } = {}) {
   fs.mkdirSync(reelsRoot);
   const video = hinglishVideo(db, narrations ? { narrations } : {});
   const start = () => startFromContent(db, video.id, SHA);
-  const run = (stepId, over = {}) => risoFromContentJob({ stepId }, { db, secrets: {}, getSettings: () => getSettings(db), log: () => {}, ...over.ctx }, {
+  const run = (stepId, over = {}) => risoFromContentJob({ stepId, asked: over.asked }, { db, secrets: {}, getSettings: () => getSettings(db), log: () => {}, ...over.ctx }, {
     _reelsRoot: reelsRoot, _risoWorkDir: risoWorkDir, _call: fakeAi(), _capture: fakeCamera(), ...over,
   });
   const stepOf = (id) => { const s = getStepById(db, id); return { ...s, result: JSON.parse(s.result_json) }; };
@@ -336,4 +336,24 @@ test('a video title of any length makes a folder whose episode.json the app can 
   const manifest = JSON.parse(fs.readFileSync(path.join(reelOf(w, episodeId), 'episode.json'), 'utf8'));
   assert.equal(safeParseEpisodeManifest(manifest).success, true);
   assert.equal(manifest.title.length, 200);
+});
+
+/** What the press kept in its job. */
+const pressOf = (w, stepId) => JSON.parse(w.db.get("SELECT payload_json FROM jobs WHERE json_extract(payload_json, '$.stepId') = ?", stepId).payload_json).asked;
+
+test('a reel from his recording holds, and asks the AI about, only what its video still says', async () => {
+  const w = world();
+  const said = SCRIPT.map((text, i) => ({ id: `l${i}`, sceneId: `s${i}`, takeId: 'ast_t', text, start: i, end: i + 1, status: i === 1 ? 'dropped' : 'kept' }));
+  const pkg = { language: 'hinglish', generation: { method: 'manual', provider: 'recording' }, takePlan: { engine: 'lines', lines: said }, scenes: SCRIPT.map((narration, i) => ({ id: `s${i}`, narration })) };
+  w.db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify(pkg), w.video.versionId);
+  const words = SCRIPT.flatMap((text, i) => text.split(' ').map((word, n, all) => ({ text: word, start: i + n / all.length, end: i + (n + 1) / all.length })));
+  w.db.run("INSERT INTO assets (id, content_id, kind, path, original_name, origin, license, attribution, usage_rights, created_at, meta_json) VALUES ('ast_t', ?, 'take_video', 'x.mp4', 'x.mp4', 'user_upload', '', '', 'owned', '2026-12-01T00:00:00.000Z', ?)", w.video.id, JSON.stringify({ transcript: { source: 'made up', method: 'asr', clock: 'file', words } }));
+  const { stepId, episodeId } = w.start();
+  const asked = [];
+  const ai = fakeAi();
+  await w.run(stepId, { asked: pressOf(w, stepId), _call: async (args) => { asked.push(args.user); return ai(args); } }).catch(() => {});
+  assert.ok(asked.length > 0);
+  assert.ok(asked.every((user) => !user.includes('kaam nahi karti')), 'the sentence he left out is not asked about');
+  const script = path.join(w.reelsRoot, getEpisodeById(w.db, episodeId).reel_rel, 'research', 'script_v1.md');
+  assert.doesNotMatch(fs.readFileSync(script, 'utf8'), /kaam nahi karti/);
 });

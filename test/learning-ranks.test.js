@@ -5,6 +5,10 @@ import { freshDb, settingsFor } from './helpers.js';
 import { computeLearning, scorePosts } from '../src/analytics/learning-loop.js';
 import { findRevisits } from '../src/research/revisit.js';
 import { newId, nowIso } from '../src/core/util.js';
+import { loadIdeas, seedIdeaTopics } from '../src/research/ideas.js';
+import { generateCalendar } from '../src/planning/calendar.js';
+import { scriptContent } from '../src/scripting/generate.js';
+import { createContentItem, currentVersion } from '../src/content/store.js';
 
 const youtube = (id, watched, shares, extra = {}) => ({ id, platform: 'youtube', calc: { avg_view_pct: watched, shares_per_1k_views: shares }, ...extra });
 const instagram = (id, watched, saved, shares, extra = {}) => ({ id, platform: 'instagram', calc: { avg_view_pct: watched, saved_per_1k_reach: saved, shares_per_1k_reach: shares }, ...extra });
@@ -57,17 +61,16 @@ function published(db, { series, angle, watched, shares, title = 'Made up', days
   }
 }
 
-test('equal results leave the plan alone: weight 1.00 and no opening preferred; a real difference still counts', () => {
+test('equal results leave the plan alone: weight 1.00; a real difference still counts', () => {
   const db = freshDb('learning-ties');
   const settings = settingsFor(db, { analytics: { minPostsForComparison: 5 } });
   for (let i = 0; i < 5; i += 1) published(db, { series: 'one', angle: 'question', watched: 58, shares: 2 });
   assert.deepEqual(computeLearning(db, settings).seriesWeights, { one: 1 }, 'was 0.63');
   for (let i = 0; i < 5; i += 1) published(db, { series: 'two', angle: 'outcome', watched: 58, shares: 2 });
   const even = computeLearning(db, settings);
-  assert.deepEqual([even.seriesWeights, even.preferredHookAngle], [{ one: 1, two: 1 }, null]);
+  assert.deepEqual(even.seriesWeights, { one: 1, two: 1 });
   for (let i = 0; i < 5; i += 1) published(db, { series: 'three', angle: 'contrast', watched: 80, shares: 9 });
   const now = computeLearning(db, settings);
-  assert.equal(now.preferredHookAngle, 'contrast');
   assert.ok(now.seriesWeights.three > 1 && now.seriesWeights.one < 1 && now.seriesWeights.one === now.seriesWeights.two);
 });
 
@@ -81,13 +84,34 @@ test('a weak post typed without its shares is never a winner: no "Part 2" idea f
   assert.ok(ideas.includes('Part 2: Full 90'));
 });
 
-test('the preferred opening is the one that held viewers, whichever numbers were typed', () => {
+test('openings are counted with their scores and none is named the better one', () => {
   const db = freshDb('learning-opening');
   const settings = settingsFor(db, { analytics: { minPostsForComparison: 4 } });
   for (const watched of [40, 41, 42, 43]) published(db, { series: 'typed', angle: 'question', watched });
   for (const watched of [80, 81, 82, 83]) published(db, { series: 'full', angle: 'outcome', watched, shares: 5 });
   published(db, { series: 'full', angle: 'outcome', watched: 10 });
   const state = computeLearning(db, settings);
-  assert.equal(state.preferredHookAngle, 'outcome');
+  assert.deepEqual(state.hooks.map((h) => [h.name, h.n]), [['outcome', 5], ['question', 4]]);
+  assert.ok(!('preferredHookAngle' in state));
   assert.ok(state.seriesWeights.full > 1 && state.seriesWeights.typed < 1);
+});
+
+test('a preferred opening stored before this change moves neither the calendar nor a script', async () => {
+  const planned = async (state) => {
+    const db = freshDb();
+    const settings = settingsFor(db);
+    seedIdeaTopics(db, settings);
+    if (state) db.run('INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?)', 'learning_state', JSON.stringify(state), nowIso());
+    generateCalendar(db, settings, { startDate: '2026-10-03', days: 10 });
+    const hooks = db.all('SELECT * FROM calendar_slots ORDER BY date, slot_index').map((s) => s.hook);
+    const topic = db.get("SELECT * FROM topics WHERE idea_id IS NOT NULL ORDER BY idea_id LIMIT 1");
+    const { id } = createContentItem(db, { title: topic.title, series: topic.series, pillar: topic.pillar, topicId: topic.id });
+    await scriptContent({ db, secrets: {}, settings, contentId: id });
+    return { hooks, opening: currentVersion(db, id).package.recommendedHook };
+  };
+  const plain = await planned(null);
+  assert.ok(plain.hooks.some(Boolean));
+  for (const angle of new Set(loadIdeas().flatMap((i) => i.hooks.map((h) => h.angle)))) {
+    assert.deepEqual(await planned({ seriesWeights: {}, preferredHookAngle: angle }), plain, angle);
+  }
 });

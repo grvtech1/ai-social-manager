@@ -4,7 +4,8 @@
 import './helpers.js';
 import { freshDb, settingsFor } from './helpers.js';
 import { addVersion, createContentItem } from '../src/content/store.js';
-import { getEditorDraft } from '../src/content/edit-drafts.js';
+import { draftAsIs, getEditorDraft } from '../src/content/edit-drafts.js';
+import { askedNow } from '../src/content/his-words.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { chatChange } from '../src/content/edit-chat.js';
@@ -66,7 +67,9 @@ export function joinedVideo({ plan = PLAN, proposals = true, createdBy = 'test',
 }
 
 /** What `chatChange` is asked in every test: no AI key, no AI call, everything else from the fixture. */
-export const say = (f, text, extra = {}) => chatChange({ db: f.db, secrets: noKey, settings: f.settings, contentId: f.contentId, text, call: noAi, ...extra });
+export const say = (f, text, extra = {}) => chatChange({ db: f.db, secrets: noKey, settings: f.settings, contentId: f.contentId, asked: askedFor(f), text, call: noAi, ...extra });
+/** What the route keeps with his order. */
+const askedFor = (f) => ({ ...askedNow(f.db, f.settings ?? settingsFor(f.db), f.contentId), draftRev: draftAsIs(f.db, f.contentId)?.rev ?? 0 });
 
 /** Everything the chat must leave alone when it only edits the draft or asks for suggestions. */
 export function tally(db, contentId) {

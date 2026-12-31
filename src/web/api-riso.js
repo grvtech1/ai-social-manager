@@ -46,6 +46,7 @@ import { insertEpisode, getEpisodeById, getEpisodeByReelRel, listEpisodes, listS
 import { getActivePack, activatePack, importPack } from '../riso/engine/pack.js';
 import { enqueue, cancelJob } from '../jobs/queue.js';
 // Phase 6: voice run routes
+import { readManifest } from '../riso/from-content/folder.js';
 import { queueRisoVoiceRun, cancelRisoVoiceRun, getRisoVoiceRun, savedKaggleOwners } from '../riso/voice/launch.js';
 import { activeVoiceRunCount } from '../riso/voice/slots.js';
 // Phase 7: cleanup + disk band
@@ -681,6 +682,7 @@ export function registerRiso(router, ctx, opts = {}) {
     // queueRisoVoiceRun creates the voice step and run in one transaction.
     const result = queueRisoVoiceRun(db, getSettings(), secrets, {
       episodeId: episode.id,
+      contentId: readManifest(path.join(reelRoot, episode.reel_rel))?.contentId,
       units,
       account: account ?? null,
       seeds: seeds ?? null,

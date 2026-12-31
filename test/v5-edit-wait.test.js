@@ -146,7 +146,7 @@ test('the press asks for the edit once, with the AI his settings name, and the p
   assert.equal(part.click({ target: button }), true);
   part.click({ target: button });
   await new Promise((resolve) => { setTimeout(resolve, 5); });
-  assert.deepEqual([asked, read], [[['cnt_1', true, undefined]], 1]);
+  assert.deepEqual([asked, read], [[['cnt_1', true, undefined, undefined, undefined]], 1]); // nothing read yet: no reader, no takes and no mark of them to name
 });
 
 test('a recording without its first edit shows this page, also when the app matched one of its own lines to something he said', () => {

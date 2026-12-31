@@ -12,6 +12,7 @@
 // Immutable: every function returns new objects; nothing is mutated in place.
 import { addVersion, currentVersion, getItem, latestRender } from './store.js';
 import { editablePackage } from './presenter-actions.js';
+import { assertNotHisWords } from './his-words.js';
 import { continueApproval, proceed, takeBackRestored, voiceNeeded } from './approval-step.js';
 import { planApproved } from './plan-approval.js';
 import { withDisclosures } from './presenter.js';
@@ -42,6 +43,7 @@ export async function startFullAi(db, settings, secrets, contentId, { voiceEngin
   // (throws not_found or conflict)
   const pkg = editablePackage(db, contentId);
   if (getItem(db, contentId).state === 'cancelled') throw conflict('This video is cancelled');
+  assertNotHisWords(db, contentId); // an AI voice would send what he said to the voice service
 
   // Engine readiness check.
   const status = engineStatus(voiceEngine, { settings, secrets, pkg });

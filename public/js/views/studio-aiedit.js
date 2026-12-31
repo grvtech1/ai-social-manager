@@ -309,6 +309,15 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true, pre
     window.dispatchEvent(new Event('app:settings-changed'));
     await mountAiEdit(body, d, refresh, stillShown);
   }, 'Saved: the next storyboard uses it');
+  /** A press refused because the video changed since this page was drawn: drawn again as it is now, his text (`typed`) kept. */
+  const sent = (press, typed = '') => press.catch(async (err) => {
+    if (err.status === 409) {
+      await refresh();
+      const box = document.querySelector('[data-chat]');
+      if (box && typed) box.value = typed;
+    }
+    throw err;
+  });
   $('[data-make]').onclick = (e) => {
     if (sb.storyboard) {
       const liveIds = new Set(sb.points.map((p) => p.sceneId));
@@ -319,7 +328,7 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true, pre
       if (!confirm(msg)) return;
     }
     act(e.currentTarget, async () => {
-      await api('POST', `/api/content/${id}/storyboard`);
+      await sent(api('POST', `/api/content/${id}/storyboard`, { asks: sb.asks }));
       await refresh();
     }, 'Making the storyboard: the AI chooses, then the pages are captured one by one');
   };
@@ -385,7 +394,7 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true, pre
     const box = $('[data-chat]');
     const text = box.value.trim();
     if (text.length < 3) throw new Error('Write what to change, e.g. "point 3 full screen"');
-    await api('POST', `/api/content/${id}/chat`, { text });
+    await sent(api('POST', `/api/content/${id}/chat`, { text, asks: sb.asks }), text);
     box.value = '';
     await refresh();
   }, 'Changing it: the storyboard updates in a moment');

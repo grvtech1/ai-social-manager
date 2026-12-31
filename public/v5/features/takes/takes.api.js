@@ -12,12 +12,12 @@ export const takesApi = (api) => Object.freeze({
   proxy: (takeId) => api('POST', `/api/takes/${enc(takeId)}/proxy`, {}),
   // The parts of a take never to use; the whole list is sent each time.
   exclude: (takeId, ranges) => api('PUT', `/api/assets/${enc(takeId)}/exclude`, { ranges }),
-  // `reader`: who the page says reads the words. `again`: takes to listen to once more. Takes with no words are listened to in any case.
-  hear: (id, again, reader) => api('POST', `/api/content/${enc(id)}/takes/transcribe`, { ...(again.length ? { again } : {}), ...(reader ? { reader } : {}) }),
+  // `reader`: who the page says reads the words. `again`: takes to listen to once more. `takeIds`: the takes without words that the page shows; they are listened to as well. `asks`: what the page showed of the takes, as the server gave it.
+  hear: (id, again, reader, takeIds = null, asks = null) => api('POST', `/api/content/${enc(id)}/takes/transcribe`, { ...(again.length ? { again } : {}), ...(reader ? { reader } : {}), ...(takeIds ? { takeIds } : {}), ...(asks ? { asks } : {}) }),
   stop: (jobId) => api('POST', `/api/jobs/${enc(jobId)}/cancel`, {}),
   // The words of takes that wait two minutes for more of them are written now.
   start: (id) => api('POST', `/api/content/${enc(id)}/takes/start`, {}),
-  choose: (id) => api('POST', `/api/content/${enc(id)}/takes/plan`, {}),
+  choose: (id, asks = null) => api('POST', `/api/content/${enc(id)}/takes/plan`, asks ? { asks } : {}),
   join: (id) => api('POST', `/api/content/${enc(id)}/takes/join`, {}),
   remove: (takeId) => api('DELETE', `/api/assets/${enc(takeId)}`),
   // "Your lines": the draft of Edit with every take's words, one change in it, and the check before it.

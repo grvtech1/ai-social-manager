@@ -176,7 +176,10 @@ test('on the Edit screen a first edit is offered and made for one video, whateve
   const { job } = await post({ ai: false });
   assert.equal(job.type, 'editor.first-edit');
   assert.equal((await post({ ai: false })).job.id, job.id, 'a second press makes no second job');
-  assert.deepEqual(await offerFor({ db: v.db, getSettings: () => v.settings, secrets: { has: () => false } }, v.contentId), { firstEdit: { takes: 2, ai: 'none' } });
+  const { firstEdit: { takeIds, asks, ...offer } } = await offerFor({ db: v.db, getSettings: () => v.settings, secrets: { has: () => false } }, v.contentId);
+  assert.deepEqual(offer, { takes: 2, ai: 'none' });
+  assert.equal(takeIds.length, 2, 'the takes that a yes here is about');
+  assert.deepEqual(asks.files.map((f) => f.id), [...takeIds].sort(), 'and how they are now, to send back');
   assert.equal((await offerFor({ db: v.db, getSettings: () => v.settings, secrets: { has: () => true } }, v.contentId)).firstEdit.ai, 'google');
 
   const run = createHandlers({ db: v.db, getSettings: () => v.settings, secrets: { has: () => { asked.push(1); return false; } } })['editor.first-edit'];

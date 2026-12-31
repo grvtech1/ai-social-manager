@@ -19,7 +19,7 @@ import { chooseLayout, motionSpecFor, pageSpecFor, sceneLayouts, splitFrameOf } 
 import { forSketch } from '../media/his-place.js';
 import { styleOfSettings, withCardStyle } from '../media/card-style.js';
 import { withEditSettings } from '../media/edit-settings.js';
-import { downloadStock, searchStock, sceneQuery } from '../media/stock.js';
+import { assertMayAutoPick, downloadStock, searchStock, suggestedQueries } from '../media/stock.js';
 import { VEO_SETTINGS, veoPrompt } from '../content/veo-prompt.js';
 import { AI_PROMPT_MAX, motionSchema, pageBrollSchema } from '../content/package-schema.js';
 import { enqueue } from '../jobs/queue.js';
@@ -94,13 +94,14 @@ export function registerPresenter(router, ctx) {
       if (err.status !== 409) throw err;
     }
     const files = (kinds) => db.all(`SELECT * FROM assets WHERE kind IN (${kinds.map(() => '?').join(',')}) AND (content_id = ? OR content_id IS NULL) ORDER BY created_at DESC LIMIT 30`, ...kinds, id).map(withUrl);
+    const queries = suggestedQueries(db, id, pkg);
     ok(res, {
       presenter: pkg.presenter ?? { mode: 'none', assetId: null, focusY: settings.presenter.focusY },
       defaults: { photoAssetId: settings.presenter.photoAssetId || null, focusY: settings.presenter.focusY, presenterHeight: settings.presenter.presenterHeight, background: settings.presenter.background, look: settings.presenter.look, cameraLayout: settings.presenter.cameraLayout },
       his: { ...forSketch({ db, settings, version, pkg }), seam: clipTopSeam(settings, pkg) },
       waitingFor: recordingNeededFor(db, settings, id, version),
       ownNarration: hasOwnNarration(db, id),
-      scenes: pkg.scenes.map((s) => ({
+      scenes: pkg.scenes.map((s, i) => ({
         id: s.id, role: s.role, narration: s.narration, visualType: s.visual.type,
         onScreen: s.visual.headline ?? s.visual.heading ?? s.visual.value ?? s.visual.label ?? '',
         clip: s.visual.type === 'media' ? 'media' : s.broll?.kind ?? 'visual',
@@ -109,7 +110,7 @@ export function registerPresenter(router, ctx) {
         ...(s.broll?.kind === 'motion' ? { motion: s.broll.motion } : {}),
         layout: s.layout ?? null,
         shot: s.shot ?? null,
-        suggestedQuery: sceneQuery(s, pkg),
+        suggestedQuery: queries[i],
         // The prompt to paste into Veo (Flow / Gemini app): the one the clip was made from, the
         // scene's own written prompt, or a starting template.
         veoPrompt: s.broll?.kind === 'ai' && s.broll.prompt ? s.broll.prompt : veoPrompt(s, pkg),
@@ -254,6 +255,7 @@ export function registerPresenter(router, ctx) {
   });
 
   router.post('/api/content/:id/clips/auto', (req, res, { id }) => {
+    assertMayAutoPick(db, id);
     if (!secrets.has('pexels_api_key')) throw invalid('Add a free Pexels API key first (Setup → Secrets)');
     ok(res, enqueue(db, { type: 'content.stock_autopick', payload: { contentId: id }, idempotencyKey: `stock:${id}:${Date.now()}`, maxAttempts: 1 }), 202);
   });

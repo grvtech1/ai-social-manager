@@ -28,6 +28,7 @@ import { zonosTools } from '../voice/zonos-tools.js';
 import { makeZonosNarration } from '../voice/zonos.js';
 import { structuredCall } from '../ai/llm.js';
 import { speechText } from '../media/tts.js';
+import { assertNotHisWords } from '../content/his-words.js';
 import { importVoiceCandidates,verifyCandidateNarration } from '../content/voice-candidates.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -272,6 +273,7 @@ export const KAGGLE_VOICE_ENGINES = new Set(['indicf5', 'voxcpm2']);
 export const VOICE_RUN_ENGINES = new Set([...KAGGLE_VOICE_ENGINES, 'zonos']);
 
 export function queueVoiceRun(db, settings, secrets, { contentId, versionId, refAssetId, engine: engineOverride = null }) {
+  assertNotHisWords(db, contentId); // his own words need no AI voice, and the notebook would get them
   // engine: explicit override wins (from full-ai voiceEngine), else settings provider, else 'indicf5'
   const rawProvider = engineOverride ?? settings.production?.voice?.provider ?? 'indicf5';
   const engine = VOICE_RUN_ENGINES.has(rawProvider) ? rawProvider : 'indicf5';
@@ -319,6 +321,7 @@ export async function transliterateVoice({ db, secrets, settings, runId, log = (
     // Load the current version's package to get scene narrations.
     const version = db.get('SELECT package_json FROM content_versions WHERE id = ?', run.version_id);
     if (!version) throw new Error('Content version not found');
+    assertNotHisWords(db, run.content_id); // he may have recorded since the run was queued
     const pkg = JSON.parse(version.package_json);
     const scenes = (pkg.scenes ?? []).filter((s) => s.narration);
 
@@ -375,6 +378,7 @@ async function makeLocally({ db, run, log, local }) {
   schedulePoll(db, run.id, LOCAL_CHECK_MS);
   updateRun(db, run.id, { started_at: nowIso() });
   try {
+    assertNotHisWords(db, run.content_id);
     const made = await makeZonosNarration({ units: run.units, dir, stopped, log, ...local });
     if (!made || !advance(db, run.id, ['uploading'], { status: 'downloading' })) return { skipped: 'cancelled' };
     const assetId = await storeNarration({ db, run, voPath: made.voPath, timeline: made.timeline });
@@ -437,6 +441,7 @@ export async function dispatchVoiceRun({ db, secrets, settings, runId, log = () 
 
     // Engine-specific upload: IndicF5 includes vocab.txt; VoxCPM2 does not.
     const isVoxcpm2 = run.engine === 'voxcpm2';
+    assertNotHisWords(db, run.content_id); // asked again right before the words leave
     const [tokUnits, tokMeta, tokRef] = await Promise.all([
       kaggle.uploadFile(unitsFile, 'units.json'),
       kaggle.uploadFile(metaFile, 'run_meta.json'),

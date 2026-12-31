@@ -4,8 +4,9 @@ import { localAiOrigin, localStructured } from './local.js';
 import { openaiCompatibleStructured } from './openai-compatible.js';
 import { GEMINI_OPENAI_BASE } from './models.js';
 import { assertBudget, estimateTokens, llmCost, llmRates, recordCost } from '../core/costs.js';
-import { getOps } from '../core/settings.js';
-import { AppError, MissingRequirementError } from '../core/errors.js';
+import { getOps, getSettings } from '../core/settings.js';
+import { AppError, MissingRequirementError, conflict } from '../core/errors.js';
+import { assertSamePolicy, settingsForHisWords } from '../content/his-words.js';
 import { canonicalJson, nowIso, sha256 } from '../core/util.js';
 import { checkBaseUrlChange } from '../core/local-tools.js';
 import { recordProviderHealth } from './provider-health.js';
@@ -202,6 +203,37 @@ function noteCall(call, provider, startedMs, err = null, cacheHit = false) {
   } catch { /* telemetry only */ }
 }
 
+/**
+ * A request that may no longer be sent (he took his yes back, or the video changed, while the call waited). It ends the whole call: no backup
+ * model and no other AI is asked, and no provider is blamed for it. The callers of this file get the reason itself (`cause`).
+ */
+class Stopped extends Error {
+  constructor(cause) {
+    super(cause.message, { cause });
+    this.code = cause.code;
+  }
+}
+
+async function orItsReason(work) {
+  try { return await work; } catch (err) { throw err instanceof Stopped ? err.cause : err; }
+}
+
+/**
+ * What runs right before EVERY request of a call, a backup model's and a second try too: the caller's own `check`, and his answer about his words
+ * and what Settings says of the free AI, both as they are now.
+ */
+function guardOf({ db, asked, settings, task, contentId, toldNow, check }) {
+  const before = settings === asked ? null : getSettings(db); // null: none of his words, or they stay on this PC
+  return () => {
+    try {
+      check?.();
+      if (before) assertSamePolicy(before, getSettings(db));
+      const now = settingsForHisWords({ db, settings: asked, task, contentId, toldNow });
+      if (settings === asked && now !== asked) throw conflict('This video got a recording while the AI was asked. Ask again.');
+    } catch (err) { throw new Stopped(err); }
+  };
+}
+
 /** Send one provider request and record it in tool_calls; the request's own result or error is passed on unchanged. */
 export async function recorded(call, provider, request) {
   let startedMs;
@@ -288,10 +320,11 @@ async function tryLeg(leg, call) {
       assertProviderHost(leg, `${baseUrl.replace(/\/$/, '')}/chat/completions`);
       // Only this leg's own key is sent, and only to this leg's own host.
       const apiKey = await secrets.get(leg.secretName);
+      call.beforeSend();
       sent = true;
       attempts += 1;
       // The budget left now (reading the key took a moment too).
-      const result = await recorded(call, leg.id, () => openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs: Math.max(1, legTimeLeft(leg, startedAt, clock())), jsonMode: leg.jsonMode, maxTokens: leg.maxOutputTokensByModel?.[model] ?? leg.maxOutputTokens, legQuota: true, now: clock, redirect: leg.noRedirect ? 'error' : null, redact: leg.accountIdSecret ? [legAccountId(leg, baseUrl)] : [] }));
+      const result = await recorded(call, leg.id, () => openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs: Math.max(1, legTimeLeft(leg, startedAt, clock())), jsonMode: leg.jsonMode, maxTokens: leg.maxOutputTokensByModel?.[model] ?? leg.maxOutputTokens, legQuota: true, now: clock, beforeRetry: call.beforeSend, redirect: leg.noRedirect ? 'error' : null, redact: leg.accountIdSecret ? [legAccountId(leg, baseUrl)] : [] }));
       legBudgetSettle(db, leg, model, result.usage, reserved, clock()); // the reserved worst case becomes the real usage
       recordSuccess(leg.id);
       noteHealth(leg.id);
@@ -310,6 +343,7 @@ async function tryLeg(leg, call) {
       // error carries usage numbers (a timeout, a dropped connection, a 5xx or a 429 counts as the worst case).
       if (!sent) legBudgetRelease(db, leg.id, reserved, clock());
       else if (err.usage) legBudgetSettle(db, leg, model, err.usage, reserved, clock());
+      if (err instanceof Stopped) throw err;
       if (err.code === 'ai_quota') { quotaHits += 1; quotaUntil = err.details?.retryAfter ?? quotaUntil; }
       fault = fault || isProviderFault(err);
       noteHealth(leg.id, err);
@@ -484,22 +518,24 @@ function throwAllFailed({ originalError, primaryPaused, lastErr: lastTried, spen
 }
 
 /** The main AI's own request (Anthropic, Gemini as the main AI, or an OpenAI-compatible server). */
-async function askMainAi({ provider, model, effort, secrets, settings, system, user, schema }) {
+async function askMainAi({ provider, model, effort, secrets, settings, system, user, schema, beforeSend }) {
   if (provider === 'anthropic') {
     const apiKey = await secrets.get('anthropic_api_key');
     if (!apiKey) throw new MissingRequirementError('The Anthropic API key is not set', 'Add it in Setup → Secrets (stored encrypted with Windows DPAPI).');
     const a = settings.ai.anthropic;
-    return anthropicStructured({ apiKey, model: a.model, effort, maxTokens: a.maxTokens, system, user, schema, fallbacks: a.fallbacks });
+    return anthropicStructured({ apiKey, model: a.model, effort, maxTokens: a.maxTokens, system, user, schema, fallbacks: a.fallbacks, beforeSend });
   }
   if (provider === 'gemini') {
     const apiKey = await secrets.get('gemini_api_key');
     if (!apiKey) throw new MissingRequirementError('The Gemini API key is not set', 'Add it in Setup → Secrets (from aistudio.google.com → Get API key).');
-    return openaiCompatibleStructured({ baseUrl: GEMINI_OPENAI_BASE, apiKey, model, system, user, schema });
+    beforeSend();
+    return openaiCompatibleStructured({ baseUrl: GEMINI_OPENAI_BASE, apiKey, model, system, user, schema, beforeRetry: beforeSend });
   }
   const o = settings.ai.openaiCompatible;
   checkBaseUrlChange(o.baseUrl);                             // the stored host is checked before the key leaves this PC
   const apiKey = await secrets.get('openai_api_key');
-  return openaiCompatibleStructured({ baseUrl: o.baseUrl, apiKey, model: o.model, system, user, schema });
+  beforeSend();
+  return openaiCompatibleStructured({ baseUrl: o.baseUrl, apiKey, model: o.model, system, user, schema, beforeRetry: beforeSend });
 }
 
 /**
@@ -511,12 +547,19 @@ async function askMainAi({ provider, model, effort, secrets, settings, system, u
  * and a private call never reaches a public-only relay (AgentRouter).
  * A busy pick falls back to the rest of the order; the answer then says who answered, `picked` and his `note`.
  * `now` is the clock for a leg's time budget (tests pass a fake one).
+ * A call that carries the words of his recording goes only where he was told they go (src/content/his-words.js); `toldNow`: the files that
+ * the press behind this call told him about. `check` throws when the call may no longer be made (the video it is about changed): it runs, with
+ * the question about his words, right before every request.
  * @returns {{data, provider, model, cached, usd, jsonRepaired?, picked?, note?}}
  */
-export async function structuredCall({ db, secrets, settings, task, system, user, schema, schemaName, effort = null, jobId = null, contentId = null, privacyClass = null, now = Date.now, fresh = false }) {
+export const structuredCall = (args) => orItsReason(askAi(args));
+
+async function askAi({ db, secrets, settings: asked, task, system, user, schema, schemaName, effort = null, jobId = null, contentId = null, privacyClass = null, now = Date.now, fresh = false, toldNow = [], check = null }) {
+  const settings = settingsForHisWords({ db, settings: asked, task, contentId, toldNow });
   // Feedback text never goes to any AI; then the call's privacy class decides which free legs may get it.
   assertNoFeedbackText(system, user);
-  const call = { db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, now, fresh, privacyClass: resolvePrivacyClass({ task, privacyClass, system, user }) };
+  const beforeSend = guardOf({ db, asked, settings, task, contentId, toldNow, check });
+  const call = { db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, now, fresh, beforeSend, privacyClass: resolvePrivacyClass({ task, privacyClass, system, user }) };
   const { provider, model } = describeProvider(settings);
 
   // Explicit local mode takes priority over per-task cloud picks and fallback chains.
@@ -526,6 +569,7 @@ export async function structuredCall({ db, secrets, settings, task, system, user
     const cacheKey = sha256(canonicalJson({ provider, origin, model, system, user, schemaName, local: settings.ai.local }));
     const cached = cachedAnswer(call, { id: provider }, model, cacheKey);
     if (cached) return cached;
+    beforeSend();
     let result;
     try { result = await recorded(call, provider, () => localStructured({ settings, model, system, user, schema })); }
     catch (err) { noteHealth(provider, err); throw err; }
@@ -575,8 +619,9 @@ export async function structuredCall({ db, secrets, settings, task, system, user
 
   let result;
   try {
-    result = await recorded(call, provider, () => askMainAi({ provider, model, effort: useEffort, secrets, settings, system, user, schema }));
+    result = await recorded(call, provider, () => askMainAi({ provider, model, effort: useEffort, secrets, settings, system, user, schema, beforeSend }));
   } catch (err) {
+    if (err instanceof Stopped) throw err;
     // Provider reported usage before failing (e.g. bad schema match): record the cost so it is not lost.
     if (err.usage && (err.usage.inputTokens > 0 || err.usage.outputTokens > 0)) {
       try {
@@ -612,13 +657,15 @@ export async function structuredCall({ db, secrets, settings, task, system, user
  * every call: no feedback text, the privacy class, its own host, free models only, $0 in the ledger (`operation`).
  * Throws the leg's error, or ai_leg_busy when its circuit is open (a compare shows that as "busy", not a loss).
  */
-export async function askOneLeg(providerId, { db, secrets, settings, task, system, user, schema, schemaName, jobId = null, contentId = null, privacyClass = null, now = Date.now, operation = null }) {
+export async function askOneLeg(providerId, { db, secrets, settings: asked, task, system, user, schema, schemaName, jobId = null, contentId = null, privacyClass = null, now = Date.now, operation = null }) {
+  if (asked.ai.provider === 'local') throw new AppError('ai_leg_unavailable', 'Settings says that the AI on this PC does all the work: no other AI is asked', { status: 412 });
+  const settings = settingsForHisWords({ db, settings: asked, task, contentId }); // his own words: Google's free AI alone, or nobody
   assertNoFeedbackText(system, user);
   const cls = resolvePrivacyClass({ task, privacyClass, system, user });
   const leg = availableFallbacks(settings, secrets, { privacyClass: cls, first: providerId }).find((p) => p.id === providerId);
   if (!leg) throw new AppError('ai_leg_unavailable', `${providerById(providerId)?.name ?? providerId} cannot take this call (no key, private work, or off for the app)`, { status: 412 });
-  const call = { db, secrets, settings: { ...settings, ai: { ...settings.ai, cacheResponses: false } }, task, system, user, schema, schemaName, jobId, contentId, privacyClass: cls, now, costOperation: operation };
-  const tried = await tryLeg({ ...leg, backupModels: [] }, call);
+  const call = { db, secrets, settings: { ...settings, ai: { ...settings.ai, cacheResponses: false } }, task, system, user, schema, schemaName, jobId, contentId, privacyClass: cls, now, costOperation: operation, beforeSend: guardOf({ db, asked, settings, task, contentId }) };
+  const tried = await orItsReason(tryLeg({ ...leg, backupModels: [] }, call));
   if (tried.answer) return tried.answer;
   if (tried.lastErr) throw tried.lastErr;
   throw new AppError('ai_leg_busy', tried.notes.join('; ') || `${leg.name} is busy`, { status: 503, retryable: true });

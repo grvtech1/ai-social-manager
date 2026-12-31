@@ -75,9 +75,9 @@ test('"How you judge" says you, keeps only what is about him, and never the path
   assert.doesNotMatch(JSON.stringify(m), /secret lesson|A rule|PLAYBOOK|HOW\.md/);
 });
 
-test('what the results steer: the preferred first line, the series moved, and how old the working is', () => {
+test('what the results steer: the series moved, never the first line (also from an answer stored earlier), and how old the working is', () => {
   const m = steerModel({ computedAt: '2026-05-13T12:00:00Z', scoredPosts: 12, preferredHookAngle: 'benefit', series: [{ name: 'A', ready: true, weight: 1.3, n: 5 }, { name: 'B', ready: true, weight: 1, n: 4 }, { name: 'C', ready: false, weight: 2, n: 1 }] }, { now: NOW });
-  assert.deepEqual(m.lines, ['The plan prefers the "benefit" kind of first line.', 'Series "A" is picked more often (5 posts).']);
+  assert.deepEqual(m.lines, ['First lines do not follow your results: a few posts are too few to tell which kind is better.', 'Series "A" is picked more often (5 posts).']);
   assert.equal(m.basis, 'Worked out 7 days ago. Posts counted: 12.');
   assert.match(String(steerView(steerModel(null))), /Nothing yet/);
 });

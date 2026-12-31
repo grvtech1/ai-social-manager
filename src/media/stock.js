@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
 import { overAssetIds } from '../content/edit-inserts.js';
-import { IntegrationError, MissingRequirementError, invalid } from '../core/errors.js';
+import { goneFrom, holdsHisWords, saidPackage } from '../content/his-words.js';
+import { IntegrationError, MissingRequirementError, conflict, invalid } from '../core/errors.js';
 import { keywords, newId, nowIso, sha256File, truncate } from '../core/util.js';
 import { probe } from './ffmpeg.js';
 
@@ -140,13 +141,40 @@ function isMp4(file) {
   return ['ftyp', 'moov', 'wide', 'mdat', 'free'].includes(b.toString('latin1', 4, 8));
 }
 
-/** A search phrase for a scene: its on-screen words first, then the narration. */
-export function sceneQuery(scene, pkg) {
+/**
+ * A search phrase for a scene: its on-screen words first, then the narration. `isGone`: what he left out, which may also be written on the screen. Put
+ * together the words may say it again: then without the screen, then without the name of the video, and else none.
+ */
+function sceneQuery(scene, pkg, isGone) {
   const v = scene.visual;
-  const onScreen = [v.headline, v.heading, v.label, ...(v.items ?? []), ...(v.steps ?? [])].filter(Boolean).join(' ');
-  const words = keywords(`${onScreen} ${scene.narration}`).filter((w) => w.length > 2 && !/^(ai|you|your|this|that|with)$/.test(w));
-  const topic = keywords(pkg.topic.title).slice(0, 1);
-  return [...new Set([...words.slice(0, 3), ...topic])].slice(0, 4).join(' ');
+  const onScreen = [v.headline, v.heading, v.label, ...(v.items ?? []), ...(v.steps ?? [])].filter((text) => text && !isGone(text)).join(' ');
+  const topic = isGone(pkg.topic.title) ? [] : keywords(pkg.topic.title).slice(0, 1);
+  const phrase = (shown, name) => {
+    const words = keywords(`${shown} ${scene.narration}`).filter((w) => w.length > 2 && !/^(ai|you|your|this|that|with)$/.test(w));
+    return [...new Set([...words.slice(0, 3), ...name])].slice(0, 4).join(' ');
+  };
+  return [phrase(onScreen, topic), phrase('', topic), phrase('', [])].find((text) => !isGone(text)) ?? '';
+}
+
+/**
+ * The words the search box of each scene opens with. A search goes out of this PC: in a video made of his recording the text, the titles on it and
+ * often its name are what he said, so the app makes no search words of them, and he types what the clip should show. In a video from a script: never
+ * of a sentence he left out, and none at all when the app is not sure which those are.
+ */
+export function suggestedQueries(db, contentId, pkg) {
+  const none = pkg.scenes.map(() => '');
+  if (holdsHisWords(db, contentId)) return none;
+  try {
+    const isGone = goneFrom(db, contentId, pkg);
+    return saidPackage(db, contentId, pkg).scenes.map((scene) => sceneQuery(scene, pkg, isGone));
+  } catch (err) {
+    if (err?.code !== 'words_unsure') throw err;
+    return none;
+  }
+}
+
+export function assertMayAutoPick(db, contentId) {
+  if (holdsHisWords(db, contentId)) throw conflict('This video is made of your recording, so the app does not search for stock clips by itself', 'Nothing was sent to Pexels. Press "Find stock…" on a point and type what the clip should show.');
 }
 
 /** Credit line for the descriptions from the stock assets a package uses: clips behind a line, and Pexels files shown as a line or over his words. */
@@ -163,12 +191,16 @@ export function stockCredit(db, pkg) {
 
 /** Pick a different, relevant stock clip for each mood-setting scene that has none yet. */
 export async function autoPickStock({ db, settings, apiKey, pkg, contentId, fetchImpl, log = () => {} }) {
+  assertMayAutoPick(db, contentId);
   const picks = {};
   // Pexels video ids already in this video (asset names are "pexels-<id>.mp4").
   const used = new Set(pkg.scenes.map((s) => (s.broll?.assetId ? db.get('SELECT original_name FROM assets WHERE id = ?', s.broll.assetId)?.original_name : null)).filter(Boolean).map((n) => n.replace(/^pexels-|\.mp4$/g, '')));
-  for (const scene of pkg.scenes) {
+  // Never with a sentence of the script that he left out.
+  const said = saidPackage(db, contentId, pkg);
+  const isGone = goneFrom(db, contentId, pkg);
+  for (const [i, scene] of pkg.scenes.entries()) {
     if (!AUTO_ROLES.has(scene.role) || scene.visual.type === 'media' || scene.broll) continue;
-    const query = sceneQuery(scene, pkg);
+    const query = sceneQuery(said.scenes[i], pkg, isGone);
     if (!query) continue;
     const results = await searchStock({ apiKey, query, orientation: settings.stock.orientation, perPage: 8, fetchImpl });
     const choice = results.find((r) => !used.has(r.id) && r.duration >= 3);

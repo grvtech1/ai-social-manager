@@ -149,6 +149,6 @@ test('transcribeTakes: speech without words is measured and kept with each new t
 test('againIds: only this video\'s takes, as a list; nothing asked is nothing redone', () => {
   const takes = [{ id: 'ast_a1' }, { id: 'ast_b2' }];
   assert.deepEqual(againIds({}, takes), []);
-  assert.deepEqual(againIds({ again: ['ast_a1', 'ast_a1'] }, takes), ['ast_a1']);
-  for (const bad of [{ again: 'ast_a1' }, { again: ['ast_zz'] }, { again: [3] }]) assert.throws(() => againIds(bad, takes), /takes of this video/);
+  assert.deepEqual(againIds({ again: ['ast_a1'] }, takes), ['ast_a1']);
+  for (const bad of [{ again: ['ast_a1', 'ast_a1'] }, { again: 'ast_a1' }, { again: ['ast_zz'] }, { again: [3] }]) assert.throws(() => againIds(bad, takes), /takes of this video/);
 });

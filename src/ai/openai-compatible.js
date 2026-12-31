@@ -176,8 +176,9 @@ async function throwTooMany(res, baseUrl, apiKey, parsed = null) {
  * that happens to be on Groq keeps the plain rate-limit error (a fallback trigger). `now` is the clock for that reset time.
  * redirect: 'error' makes a redirect stop the request (the Groq and Cloudflare legs: a key must not be forwarded to another host); null keeps
  * fetch's default for every other provider. redact: values to hide whole in error text (the Cloudflare account ID).
+ * beforeRetry throws when the request may no longer be sent: things may have changed in the wait before the second try.
  */
-export async function openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs = 180_000, jsonMode = true, maxTokens = null, legQuota = false, now = Date.now, redirect = null, redact = [], _delayFn = null }) {
+export async function openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs = 180_000, jsonMode = true, maxTokens = null, legQuota = false, now = Date.now, redirect = null, redact = [], beforeRetry = null, _delayFn = null }) {
   if (!model) throw new MissingRequirementError('No model is set for the OpenAI-compatible provider', 'Set the model name in Setup → AI.');
   const jsonSchema = z.toJSONSchema(schema);
   const controller = new AbortController();
@@ -219,6 +220,7 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
       if (geminiAction?.kind === 'per_minute') {
         // Short per-minute delay: wait and retry once inline rather than failing the job.
         await delayFn(geminiAction.delayMs, controller.signal);
+        beforeRetry?.();
         try {
           res = await fetch(fetchUrl, { method: 'POST', ...(redirect ? { redirect } : {}), signal: controller.signal, headers: fetchHeaders, body: fetchBody });
         } catch (err) {

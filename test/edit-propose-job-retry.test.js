@@ -10,10 +10,10 @@ import { freshDb, settingsFor } from './helpers.js';
 import { registerCore } from '../src/web/api-core.js';
 import { MAX_PER_HOUR, requestProposal } from '../src/content/edit-propose/job.js';
 import { cancelJob, claimNext, complete, enqueue, fail, getJob, retryJob } from '../src/jobs/queue.js';
-import { jobFixture } from './edit-propose-job-helpers.js';
+import { jobFixture, shown } from './edit-propose-job-helpers.js';
 
 const ASK_AGAIN = 'Press Ask for suggestions again';
-const ask = (f, request = 'cut the slips in point 2') => requestProposal(f.db, settingsFor(f.db), f.contentId, { request, attempt: 1 });
+const ask = (f, request = 'cut the slips in point 2') => requestProposal(f.db, settingsFor(f.db), f.contentId, { request, attempt: 1, seen: shown(f) });
 const states = (f) => f.db.all("SELECT id, status FROM jobs WHERE type = 'content.edit_propose' ORDER BY rowid").map((j) => j.status);
 const retryRoute = (db) => {
   const routes = {};
@@ -98,7 +98,7 @@ test('another video has its own running job and its own count', () => {
   const f = jobFixture();
   const other = jobFixture();
   const a = ask(f);
-  const b = requestProposal(other.db, settingsFor(other.db), other.contentId, { request: 'cut the slips in point 2', attempt: 1 });
+  const b = requestProposal(other.db, settingsFor(other.db), other.contentId, { request: 'cut the slips in point 2', attempt: 1, seen: shown(other) });
   assert.equal(b.alreadyRunning, false);
   assert.notEqual(a.jobId, b.jobId);
 });

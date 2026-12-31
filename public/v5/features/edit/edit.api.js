@@ -41,8 +41,8 @@ export const editApi = (api) => {
     /** "It is right": a word he listened to is not asked again. -> { heardWords } */
     wordFine: (id, key) => api('POST', `/api/content/${enc(id)}/editor/words/fine`, { key }),
     looseFine: (id, lineId) => api('POST', `/api/content/${enc(id)}/editor/loose-ends/fine`, { lineId }),
-    /** A first edit from every take of this video; ai: the free AI may read the words. Answers { job }. */
-    makeFirst: (id, ai, reader) => api('POST', `/api/content/${enc(id)}/editor/first/make`, { ai, ...(reader ? { reader } : {}) }),
+    /** A first edit from every take of this video; ai: the free AI may read the words; asks: what the page showed of the takes. Answers { job }. */
+    makeFirst: (id, ai, reader, takeIds, asks) => api('POST', `/api/content/${enc(id)}/editor/first/make`, { ai, ...(reader ? { reader } : {}), ...(takeIds ? { takeIds } : {}), ...(asks ? { asks } : {}) }),
     // How a question of the first edit was listened to: counts only (api-editor-first.js).
     firstHeard: (id, counts) => api('POST', `/api/content/${enc(id)}/editor/first/heard`, counts),
     cleanup: (id, rev) => draft(id, 'cleanup')(rev),
@@ -67,7 +67,8 @@ export const editApi = (api) => {
     // The app listens to his takes now, not two minutes after the last one (api-takes.js).
     start: (id) => api('POST', `/api/content/${enc(id)}/takes/start`, {}),
     // His own press: the words of every take that has none, or of the takes in `again`; for a recording the edit follows (jobs/handlers.js).
-    hear: (id, again = [], reader = null) => api('POST', `/api/content/${enc(id)}/takes/transcribe`, { ...(again.length ? { again } : {}), ...(reader ? { reader } : {}) }),
+    // `asks`: what the page showed of the takes, as the server gave it.
+    hear: (id, again = [], reader = null, takeIds = null, asks = null) => api('POST', `/api/content/${enc(id)}/takes/transcribe`, { ...(again.length ? { again } : {}), ...(reader ? { reader } : {}), ...(takeIds ? { takeIds } : {}), ...(asks ? { asks } : {}) }),
     exclude: (takeId, ranges) => api('PUT', `/api/assets/${enc(takeId)}/exclude`, { ranges }),
   });
 };

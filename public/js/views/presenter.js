@@ -278,7 +278,7 @@ function openStockPicker(item, sceneId, query, done) {
         });
       });
       root.querySelector('[data-search]').onclick = search;
-      search();
+      if (query) search();
     },
   });
 }

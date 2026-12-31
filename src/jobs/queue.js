@@ -25,6 +25,17 @@ export const ASK_AGAIN_ONLY = Object.freeze({
   'shot.render': 'Press Make it again on the shot in Make',
 });
 
+/** A hearing of his takes that names none of them (an older app): it would listen to whatever is there now. */
+export const HEAR_AGAIN = 'Open Your takes and press "Find my words" or "Write the words again" there: it says which files are listened to and who reads the words now';
+/**
+ * Why this job is asked for again and not re-run from the job list, in plain words; null when it may be. A press of his is about what the page showed
+ * then, and another one may wait by now (hear-press.js); a hearing that the app queued by itself, with its takes named, is tried again.
+ */
+export function askAgainOf({ type, payload }) {
+  if (Object.hasOwn(ASK_AGAIN_ONLY, type)) return ASK_AGAIN_ONLY[type];
+  return type === 'takes.transcribe' && (payload.press || !(payload.auto || payload.chain) || !Array.isArray(payload.only)) ? HEAR_AGAIN : null;
+}
+
 const BACKOFF_BASE_MS = 30_000;
 const BACKOFF_CAP_MS = 60 * 60_000;
 // A reconciliation asks the platform what happened to an upload; while the network is down it keeps asking for about
@@ -241,7 +252,8 @@ export function retryJob(db, jobId) {
   if (!job) throw notFound('Job');
   if (!['failed', 'paused', 'cancelled'].includes(job.status)) throw conflict(`A ${job.status} job cannot be retried`);
   // A job's own "ask again" message comes first: the publishing message is wrong for local riso jobs.
-  if (Object.hasOwn(ASK_AGAIN_ONLY, job.type)) throw conflict(ASK_AGAIN_ONLY[job.type]);
+  const again = askAgainOf(decode(job));
+  if (again) throw conflict(again);
   if (NON_IDEMPOTENT.has(job.type)) {
     throw conflict('Publishing jobs are retried from the post (Publishing → Retry) so remote state is checked first');
   }

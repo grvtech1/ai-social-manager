@@ -211,7 +211,7 @@ test('Settings: the search and the six notes, one open sheet, the bar only for a
         await shoot(`ai-${width}`);
         await shoot(`ai-${width}`, { whole: true });
         await click(page, '#ai-more > summary');
-        assert.match(await textOf(page, '#ai-sw-suggest-reader'), /go to Google's free AI as text/);
+        assert.match(await textOf(page, '#ai-sw-suggest-reader'), /^Google's free AI reads your request, the words kept in this edit, .*never the picture or the sound\.$/);
         assert.deepEqual(await cut(), []);
         await page.guards(width);
         await shoot(`ai-more-${width}`);

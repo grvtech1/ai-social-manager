@@ -83,7 +83,7 @@ export function within(ms, request) {
  * the rules version: the same question is never asked twice. `again`: he asks for it himself, so a bad answer that was stored is asked about once more, past every
  * stored answer. `anew`: also a good one that gave him no short version; it stays when nothing better comes.
  */
-export async function askMeaning({ db, secrets, settings, contentId = null, jobId = null, lines, groups, again = false, anew = false, log = () => {}, aiCall = structuredCall, timeoutMs = TIMEOUT_MS }) {
+export async function askMeaning({ db, secrets, settings, contentId = null, jobId = null, lines, groups, again = false, anew = false, check = null, log = () => {}, aiCall = structuredCall, timeoutMs = TIMEOUT_MS }) {
   const ai = await editAiSettings({ settings, secrets });
   // The main AI may cost money: nothing is sent to it by itself.
   if (ai.none || settings.aiEdit?.ai === 'main') {
@@ -97,7 +97,7 @@ export async function askMeaning({ db, secrets, settings, contentId = null, jobI
   const known = stored && parseJson(stored.response_json, null);
   if (stored && (known ? !anew : !again)) return known;
   try {
-    const request = aiCall({ db, secrets, settings: ai.settings, task: 'first_edit', ...prompt, schema: answerSchema, schemaName: 'first-edit.v1', jobId, contentId, fresh: again });
+    const request = aiCall({ db, secrets, settings: ai.settings, task: 'first_edit', ...prompt, schema: answerSchema, schemaName: 'first-edit.v1', jobId, contentId, check, fresh: again });
     const res = await within(timeoutMs, request);
     const answer = checkAnswer(res?.data, lines.length);
     if (answer || !known) db.run('INSERT OR REPLACE INTO ai_cache (key, provider, model, response_json, created_at) VALUES (?, ?, ?, ?, ?)', key, 'first-edit', ai.model, JSON.stringify(answer), nowIso());

@@ -62,3 +62,14 @@ test('a refusal of the server is said in its words; its own fault is "not made"'
   assert.equal((await press({ start: () => refused(409, 'A first edit is being made now.') })).error, 'A first edit is being made now.');
   assert.match((await press({ start: () => refused(500, 'boom') })).error, /^The first edit was not made\./);
 });
+
+test('something changed since the press: he reads why in the app\'s own words, on the video as it is now', async () => {
+  const why = 'Your takes changed while this waited. Ask again.';
+  const failed = await press({ job: async () => ({ status: 'failed', last_error: why }) });
+  assert.deepEqual([failed.opened, failed.error, failed.making], [1, why, false]);
+  const before = 'Your takes changed since this page was opened. Nothing was sent.';
+  const atOnce = await press({ start: () => refused(409, before) });
+  assert.deepEqual([atOnce.opened, atOnce.error], [1, before]);
+  const other = await press({ job: async () => ({ status: 'failed', last_error: 'SQLITE_BUSY: database is locked' }) });
+  assert.deepEqual([other.opened, /^The first edit was not made\./.test(other.error)], [0, true]);
+});

@@ -97,8 +97,8 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
     const db = openDatabase(path.join(paths.data, 'app.db'));
     try {
       const job = claimNext(db, 'test-worker', 60_000, new Date(), { types: [JOB_TYPE] });
-      const { contentId, request, attempt } = job.payload;
-      complete(db, job.id, await proposeEdits({ db, secrets: fakeSecrets, settings: settingsFor(db), contentId, request, attempt, jobId: job.id, aiCall: mockAi(answer(...items)).call }));
+      const { contentId, request, attempt, about } = job.payload;
+      complete(db, job.id, await proposeEdits({ db, secrets: fakeSecrets, settings: settingsFor(db), contentId, request, attempt, about, jobId: job.id, aiCall: mockAi(answer(...items)).call }));
       return request;
     } finally { db.close(); }
   };
@@ -402,7 +402,7 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
     ['off', 404, { ok: false, data: null, error: { code: 'suggest_not_enabled', message: 'Off' } }, 'The AI on this computer reads your words, nothing is sent.', '[data-askfor="on"]'],
     ['nokey', 200, data({ reader: 'noKey' }), 'It needs a free Gemini key, and none is saved.', 'a[href^="#/settings/accounts?field=gemini_api_key"]'],
     ['unknown', 200, data({ reader: 'unknown' }), 'the free AI cannot suggest changes here.', '#e-ask-title'],
-    ['google', 200, data({}), "Google's free AI as text, never the picture or the sound.", '#e-ask-text'],
+    ['google', 200, data({}), "matching captions, and a caption you typed for a sentence that still matches, never the picture or the sound.", '#e-ask-text'],
     ['phone', 200, data({ canWrite: false }), 'Asking works on the laptop, not on the phone.', '#e-ask-title'],
     ['failed', 200, data({ id: 'job_x', status: 'failed', request: 'Cut what I say twice', error: 'The free AI limit is reached' }), 'There is no answer.', '#e-ask-text'],
     ['empty', 200, data({ id: 'job_x', status: 'succeeded', state: 'ready', request: 'Cut what I say twice', proposal: none }), 'No change was found for this.', '#e-ask-text'],

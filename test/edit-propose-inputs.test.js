@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildInputs, shownCues, visibleTakes } from '../src/content/edit-propose/inputs.js';
 import { MAX_CUES, MAX_LINES, MAX_WORDS } from '../src/content/edit-propose/policy.js';
-import { CUE_TEXTS, TAKE_ID, deepFreeze, makeCtx, makeProject, makeWords } from './edit-propose-fixture.js';
+import { CUE_TEXTS, TAKE_ID, deepFreeze, keptLines, makeCtx, makeProject, makeWords } from './edit-propose-fixture.js';
 
 const REQUEST = 'cut the slips in point 2 and fix caption spelling';
 const build = (patch = {}, request = REQUEST) => buildInputs(patch.project ?? makeProject(), patch.ctx ?? makeCtx(), request);
@@ -21,7 +21,8 @@ test('the inputs hold the script, the word timings, the point list and the curre
   assert.equal(inputs.takes.length, 1);
   assert.deepEqual([inputs.takes[0].alias, inputs.takes[0].total, inputs.takes[0].shown], ['t1', 120, 120]);
   assert.deepEqual(inputs.takes[0].words[25], { i: 25, text: 'matlab', start: 12.5, end: 12.9 });
-  assert.deepEqual(inputs.cues[0], { i: 0, startMs: 1000, endMs: 2200, text: CUE_TEXTS[0] });
+  assert.deepEqual(inputs.cues, [], 'the video says none of these captions');
+  assert.deepEqual(build({ ctx: makeCtx({ cues: [{ start: 1, end: 2.2, text: CUE_TEXTS[0] }, { start: 2.6, end: 3.8, text: 'So today we look' }] }) }).cues, [{ i: 1, startMs: 2600, endMs: 3800, text: 'So today we look' }], 'the one it says, under its own number');
   assert.deepEqual(inputs.state, { pace: 1, pauseFace: 1, pauseBroll: 1, musicVolumeDb: -20, sfxEnabled: true, sfxVolumeDb: -15 });
   assert.deepEqual(inputs.truncated, { words: false, cues: false, lines: false });
 });
@@ -42,8 +43,8 @@ test('a take the project does not use is never read, whatever the caller passed'
 });
 
 test('words are capped at 3000 in all, and the cut is reported', () => {
-  const many = Array.from({ length: 12000 }, (_, k) => ({ text: `w${k}`, start: k * 0.1, end: k * 0.1 + 0.05 }));
-  const inputs = build({ ctx: makeCtx({ takes: { [TAKE_ID]: { words: many, limitS: 1300 } } }) });
+  const many = Array.from({ length: 12000 }, (_, k) => ({ text: `w${k}`, start: k * 0.005, end: k * 0.005 + 0.004 }));
+  const inputs = build({ ctx: makeCtx({ takes: { [TAKE_ID]: { words: many, limitS: 60 } } }) });
   assert.equal(inputs.takes[0].shown, MAX_WORDS);
   assert.equal(inputs.takes[0].total, 12000);
   assert.equal(inputs.takes[0].words.length, MAX_WORDS);
@@ -52,13 +53,15 @@ test('words are capped at 3000 in all, and the cut is reported', () => {
 });
 
 test('cues are capped at 400, lines at 200, narration at 400 letters', () => {
-  const cues = Array.from({ length: 1000 }, (_, i) => ({ start: i * 2, end: i * 2 + 1.5, text: `cue ${i}` }));
+  const cues = Array.from({ length: 1000 }, (_, i) => ({ start: i * 2, end: i * 2 + 1.5, text: 'a line' }));
   const project = structuredClone(makeProject());
-  project.package.takePlan.lines = Array.from({ length: 500 }, (_, i) => ({ id: `x${i}`, sceneId: 'hook', text: 'a line', status: 'kept', why: 'x' }));
+  const { lines, takes } = keptLines(500);
+  project.package.takePlan.lines = lines;
   project.package.scenes[0].narration = 'long '.repeat(200);
-  const inputs = build({ project, ctx: makeCtx({ cues }) });
+  const inputs = build({ project, ctx: makeCtx({ cues, takes }) });
   assert.equal(inputs.cues.length, MAX_CUES);
   assert.equal(inputs.lines.length, MAX_LINES);
+  assert.deepEqual(inputs.lines[7], { alias: 'l8', point: 'p1', status: 'kept', text: 'a line' });
   assert.ok(inputs.points[0].narration.length <= 400);
   assert.deepEqual([inputs.truncated.cues, inputs.truncated.lines], [true, true]);
 });

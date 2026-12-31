@@ -10,7 +10,7 @@ export const planApi = (api) => Object.freeze({
   // His word that a captured page shows no private details. The plan cannot be approved before it.
   looked: (assetId) => api('POST', `/api/assets/${enc(assetId)}/privacy-checked`, {}),
   // Makes the plan (a job; one at a time per video: a second press returns the same job). Answer: the job { id, status }. Laptop only.
-  make: (id, versionId) => api('POST', `/api/content/${enc(id)}/storyboard`, versionId ? { versionId } : {}),
+  make: (id, versionId, asks = null) => api('POST', `/api/content/${enc(id)}/storyboard`, { ...(versionId ? { versionId } : {}), ...(asks ? { asks } : {}) }),
   // Approves exactly the plan the screen showed: `versionId` is the answer's versionId, and the server refuses an older one (409).
   // Answer: { versionNo | already, queued?, waitingFor? }. Never sent again by itself after a lost reply: read the plan first.
   // The changes to one scene. Each names the version the screen showed, so a stale screen changes nothing (409).
@@ -23,7 +23,8 @@ export const planApi = (api) => Object.freeze({
   split: (id, sceneId, wordIndex, versionId) => api('POST', `/api/content/${enc(id)}/points/${enc(sceneId)}/split`, { wordIndex, versionId }),
   twice: (id, sceneId, versionId) => api('POST', `/api/content/${enc(id)}/points/${enc(sceneId)}/again`, { versionId }),
   // His order in words: a job, one at a time per video; what became of it is `chat` in read().
-  say: (id, text) => api('POST', `/api/content/${enc(id)}/chat`, { text }),
+  // `asks`: the edit, the files and the reader of read(), so that nothing is asked about another one.
+  say: (id, text, asks = null) => api('POST', `/api/content/${enc(id)}/chat`, { text, ...(asks ? { asks } : {}) }),
   // The quick video, a small picture made on this laptop (a job; it changes no version): { allowed, preview, job }.
   quick: (id) => api('GET', `/api/content/${enc(id)}/preview`),
   makeQuick: (id) => api('POST', `/api/content/${enc(id)}/preview`, {}),

@@ -50,6 +50,7 @@ function jobRow(j) {
     target: targetOf(j.payload),
     title: clip(j.about?.title, 90), // the video, the picture post or the paper reel it works for
     contentId: jobIdOf(j.about?.contentId),
+    askAgain: j.askAgain === true, // asked for again on its own screen: the app would refuse a retry (src/jobs/queue.js askAgainOf)
     made: isoOf(j.created_at),
     started: isoOf(j.started_at),
   });
@@ -70,7 +71,7 @@ const NO_RETRY_SUFFIX = /\.(?:dispatch|poll|render|collect)$/;
 const starts = (type, list) => list.some((p) => type.startsWith(p));
 
 /** A job can be tried again when it failed, was paused or was cancelled, and is not one of the paid, cloud or ask-again jobs; it can be cancelled while it waits, is paused or has failed, and only where that ends the work (ops.stop.model.js). */
-export const canRetry = (row) => Boolean(row?.id) && ['failed', 'paused', 'cancelled'].includes(row.phase) && !starts(row.type, NO_RETRY_PREFIX) && !NO_RETRY_SUFFIX.test(row.type);
+export const canRetry = (row) => Boolean(row?.id) && !row.askAgain && ['failed', 'paused', 'cancelled'].includes(row.phase) && !starts(row.type, NO_RETRY_PREFIX) && !NO_RETRY_SUFFIX.test(row.type);
 export const canCancel = (row) => Boolean(row?.id) && cancelsJob(row.type, row.phase);
 
 /** GET /api/jobs/<id> -> { type, phase, events, result } or null. `result` is the job's own summary (read by backup and clean-up only). */

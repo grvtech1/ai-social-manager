@@ -5,7 +5,10 @@
 // (src/content/story-plan.js) he decides about each line no take holds (leave it out, or record it) and may
 // set this video's pace (1 to 1.05).
 import path from 'node:path';
-import { aiNotAsked, keepReader, nextReaderOf, readerOf, readerSaid } from '../content/words-reader.js';
+import { pageShape, seenOf } from '../content/asked-shape.js';
+import { pressHear } from '../content/hear-press.js';
+import { asksOfHisWords, assertSeen, takesPage, takesWithWords } from '../content/his-words.js';
+import { aiNotAsked, readerNowOf, readerSaid, takesReaderOf } from '../content/words-reader.js';
 import { mediaUrl, ok, readJson, serveFile } from './http.js';
 import { takeFrame } from '../media/take-frames.js';
 import { proxyFile, proxyReady, requestProxy } from '../media/take-proxy.js';
@@ -13,7 +16,7 @@ import { requestRoll } from '../media/take-roll.js';
 import { paths } from '../config.js';
 import { addVersion, currentVersion, getItem, latestRender } from '../content/store.js';
 import { editablePackage } from '../content/presenter-actions.js';
-import { MAX_TAKES, TAKE_KIND, takeCount, takesOf } from '../content/takes-job.js';
+import { MAX_TAKES, TAKE_KIND, takeCount, takesOf, takesToHear } from '../content/takes-job.js';
 import { filesWithoutWords } from '../content/takes-heard.js';
 import { faceState } from '../content/his-face.js';
 import { getEditorDraft } from '../content/edit-drafts.js';
@@ -74,8 +77,8 @@ function rollField(db, contentId, plan, takes) {
 export function againIds(body, takes) {
   const asked = body?.again;
   if (asked === undefined) return [];
-  if (!Array.isArray(asked) || asked.length > 30 || asked.some((x) => typeof x !== 'string' || !takes.some((t) => t.id === x))) throw invalid('Name takes of this video to transcribe again');
-  return [...new Set(asked)];
+  if (!Array.isArray(asked) || asked.length > 30 || asked.some((x, i) => typeof x !== 'string' || asked.indexOf(x) !== i || !takes.some((t) => t.id === x))) throw invalid('Name takes of this video to transcribe again, each once');
+  return asked;
 }
 
 /** A point of the plan with one of its attempts (the chosen one or an alternative) made the chosen one. */
@@ -152,14 +155,15 @@ export function registerTakes(router, ctx) {
   /**
    * A video made from his files: which of them have no words and why (null: every file has words), who reads the words when they are found,
    * `aiNotAsked` when Google's AI was left out of the edit because he was told otherwise (words-reader.js),
-   * and `firstEdit` while it has none (null: it is there): { ready: it can be made of the words now, making: the job he asked it with }.
+   * and `firstEdit` while it has none (null: it is there): { ready: it can be made of the words now, takeIds: the takes with words, making: the job he asked it with }.
    */
-  async function fromHisFiles(id, version, takes) {
+  async function fromHisFiles(id, version, takes, settings) {
     const pkg = version.package;
     if (!isRecordingOrigin(pkg)) return {};
+    const now = { ...ctx, getSettings: () => settings }; // the settings `asks` was made with
     const job = jobOf('editor.first-edit', id);
-    const firstEdit = waitsForFirstEdit(pkg) ? { ready: Boolean(firstEditOffer(db, id)), making: job ? { status: job.status, error: job.last_error } : null } : null;
-    return { withoutWords: filesWithoutWords(takes), reader: firstEdit?.ready ? await readerOf(ctx) : await nextReaderOf(ctx, id), aiNotAsked: await aiNotAsked(ctx, version), firstEdit };
+    const firstEdit = waitsForFirstEdit(pkg) ? { ready: Boolean(firstEditOffer(db, id)), takeIds: takesWithWords(db, id), making: job ? { status: job.status, error: job.last_error } : null } : null;
+    return { withoutWords: filesWithoutWords(takes), reader: await takesReaderOf(now, id), aiNotAsked: await aiNotAsked(now, version), firstEdit };
   }
 
   router.get('/api/content/:id/takes', async (req, res, { id }) => {
@@ -175,9 +179,14 @@ export function registerTakes(router, ctx) {
       return [t.slice(6), j ? { status: j.status, error: j.last_error, result: parseJson(j.result_json, null), at: j.finished_at ?? j.created_at, ...(waits ? { id: j.id, startsAt: j.run_after } : {}), ...(t === 'takes.transcribe' && j.status === 'running' ? { progress: hearProgress(db, j.id) } : {}) } : null];
     }));
     const takes = takesOf(db, id);
+    const settings = getSettings();
+    const asks = takesPage(db, settings, id); // of the same moment as the takes shown: the page sends it back with a press
+    const his = await fromHisFiles(id, version, takes, settings);
     ok(res, {
       takes: takes.map(takeView),
-      ...await fromHisFiles(id, version, takes),
+      asks: { ...asks, shown: his.reader ?? 'none' }, // and who it says reads the words
+      toHear: takesToHear(db, id, pkg, new Set()).map((t) => t.id), // what "Find my words" listens to: the page sends it back with the press
+      ...his,
       ...rollField(db, id, pkg.takePlan, takes),
       total: takeCount(db, id),
       maxTakes: MAX_TAKES,
@@ -199,20 +208,23 @@ export function registerTakes(router, ctx) {
   // The words of each take with their times, and the script lines each take says (the Takes screen of ?ui=3). Read only.
   router.get('/api/content/:id/takes/words', async (req, res, { id }) => ok(res, await takeWords(db, id)));
 
-  // One job of each kind at a time per video: a second click while one runs returns the same job.
+  // One job of each kind at a time per video: a second click while one runs returns the same job (of a hearing only the same press: hear-press.js).
   for (const [route, type] of [['transcribe', 'takes.transcribe'], ['plan', 'takes.plan'], ['join', 'takes.join']]) {
     router.post(`/api/content/:id/takes/${route}`, async (req, res, { id }) => {
+      const body = type === 'takes.join' ? {} : await readJson(req, 16 * 1024);
+      const reader = type === 'takes.transcribe' ? readerSaid(body?.reader) : null;
+      const may = type === 'takes.transcribe' ? await readerNowOf(ctx, takesReaderOf, id) : null; // first: the rest is read in one go
       const pkg = editablePackage(db, id, { asStored: true });
       const takes = takesOf(db, id);
       if (type !== 'takes.join' && !takes.length) throw invalid('Upload your takes first');
       // His recording has no lines of his yet: the app would look for its own placeholder lines in what he said.
       if (type !== 'takes.transcribe' && waitsForFirstEdit(pkg)) throw conflict('Your first edit comes first.', 'Open this video in Edit: it is made there from what you said.');
+      const seen = seenOf(pageShape, body?.asks);
       // "Transcribe again": named takes of this video get a new transcript (an older one missed some of his speech).
-      const body = type === 'takes.transcribe' ? await readJson(req, 16 * 1024) : {};
-      const again = againIds(body, takes);
-      const reader = readerSaid(body?.reader);
-      if (reader) keepReader(db, id, reader);
-      ok(res, enqueue(db, { type, payload: { contentId: id, ...(again.length ? { again } : {}) }, idempotencyKey: `${type}:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
+      if (type === 'takes.transcribe') return ok(res, pressHear(db, getSettings(), id, { pkg, again: againIds(body, takes), takeIds: body?.takeIds, reader, seen, may }), 202);
+      const asked = takesPage(db, getSettings(), id);
+      if (type === 'takes.plan' && asksOfHisWords(db, id, true)) assertSeen(asked, seen); // an AI may compare the takes
+      return ok(res, enqueue(db, { type, payload: { contentId: id, ...(type === 'takes.plan' ? { asked } : {}) }, idempotencyKey: `${type}:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
     });
   }
 
@@ -322,9 +334,9 @@ export function registerTakes(router, ctx) {
 
   // A part of a take never to use (a phone call, a mistake): seconds on the take's own clock.
   router.put('/api/assets/:id/exclude', async (req, res, { id }) => {
-    const a = db.get('SELECT * FROM assets WHERE id = ?', id);
-    if (!a || a.kind !== TAKE_KIND) throw notFound('Take');
     const b = await readJson(req);
+    const a = db.get('SELECT * FROM assets WHERE id = ?', id); // read after the wait: his answer about who reads the words may have come meanwhile
+    if (!a || a.kind !== TAKE_KIND) throw notFound('Take');
     const meta = parseJson(a.meta_json, {});
     const ranges = excludeRanges(b, meta.takeLook?.seconds ?? Infinity);
     db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...meta, exclude: ranges }), id);

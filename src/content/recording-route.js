@@ -8,10 +8,12 @@
 // a step that fails renders it as recorded too, so a video is never left without one.
 import fs from 'node:fs';
 import path from 'node:path';
+import { askedNow } from './his-words.js';
+import { getSettings } from '../core/settings.js';
 import { getItem, currentVersion, addVersion } from './store.js';
 import { applyPresenter } from './presenter.js';
 import { editablePackage, hasOwnNarration, newCameraLook } from './presenter-actions.js';
-import { takesOf, TAKE_KIND } from './takes-job.js';
+import { takesOf, takesToHear, TAKE_KIND } from './takes-job.js';
 import { LINES_ENGINE } from './story-plan.js';
 import { heardTakes, isRecordingItem, startRecordingEdit } from './recording-start.js';
 import { isRecordingOrigin, waitsForFirstEdit } from './recording-package.js';
@@ -162,6 +164,9 @@ export async function asRecordedOnError(db, contentId, auto, what, log, step) {
   }
 }
 
+/** What the plan may ask an AI about: the takes as this run leaves them, and nothing (the rules choose) once something else about them changed. */
+const planAsks = (db, contentId, { asks = false }) => (asks ? { asked: askedNow(db, getSettings(db), contentId) } : {});
+
 /**
  * The chain's next step after a transcription: the plan when Kaggle heard the take (or it was heard before), else the
  * recording as recorded (this PC's small model cannot follow Hinglish well enough to cut on).
@@ -172,7 +177,7 @@ export function afterTranscribe(db, contentId, done, log = () => {}, ready = {})
   if (done.where === 'pc' || done.notKept?.length) {
     return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, done.where === 'pc' ? 'Kaggle could not transcribe it (its week is nearly used, or the cloud is off)' : 'the take was not transcribed', log)) };
   }
-  enqueue(db, { type: 'takes.plan', payload: { contentId, auto: true }, idempotencyKey: `takes.plan:${contentId}`, allowRepeat: true, maxAttempts: 1 });
+  enqueue(db, { type: 'takes.plan', payload: { contentId, auto: true, ...planAsks(db, contentId, ready) }, idempotencyKey: `takes.plan:${contentId}`, allowRepeat: true, maxAttempts: 1 });
   return { next: 'takes.plan' };
 }
 
@@ -277,6 +282,11 @@ const chainKey = (contentId) => `takes.transcribe:chain:${contentId}`;
 /** A chain transcription for this video still waiting to run (the follow-up for takes that came during a run). */
 const CHAIN_WAITS = "type = 'takes.transcribe' AND status = 'queued' AND json_extract(payload_json, '$.contentId') = ? AND json_extract(payload_json, '$.chain') = 1";
 const chainTranscriptionQueued = (db, contentId) => Boolean(db.get(`SELECT 1 FROM jobs WHERE ${CHAIN_WAITS} LIMIT 1`, contentId));
+/** The same for a video of his recording, but only while that run has a file left to listen to: else the edit is made now, and that run leaves it. */
+const chainHearsMore = (db, contentId) => {
+  const waiting = db.all(`SELECT payload_json FROM jobs WHERE ${CHAIN_WAITS}`, contentId).map((row) => parseJson(row.payload_json, {}).only); // none named: all of them
+  return waiting.length > 0 && takesToHear(db, contentId, currentVersion(db, contentId).package, new Set()).some((take) => waiting.some((only) => !only || only.includes(take.id)));
+};
 
 /** He has added everything ("Start now", or "Start my edit"): the run that waits for more files starts at once. Returns whether one waited. */
 export const startUploadChain = (db, contentId) => db.run(`UPDATE jobs SET run_after = ?, updated_at = ? WHERE ${CHAIN_WAITS}`, nowIso(), nowIso(), contentId).changes > 0;
@@ -390,11 +400,11 @@ function stopChain(db, contentId, done, log) {
 export function afterTranscribeChain(db, contentId, done, log = () => {}, ready = {}) {
   // A take that came while this run worked has its own run queued: the plan waits for it, or it would find "missing"
   // lines that are only in that take (and tell him so on Telegram).
-  if (chainTranscriptionQueued(db, contentId)) return { next: 'takes.transcribe' };
+  if (isRecordingItem(db, contentId) ? chainHearsMore(db, contentId) : chainTranscriptionQueued(db, contentId)) return { next: 'takes.transcribe' };
   // A video started from his recording: his lines, then his edit; nothing joins before he edits.
   if (isRecordingItem(db, contentId)) return recordingNext(db, contentId, done, log, ready);
   if (notHeardWell(done)) return stopChain(db, contentId, done, log);
-  enqueue(db, { type: 'takes.plan', payload: { contentId, chain: true }, idempotencyKey: `takes.plan:chain:${contentId}`, allowRepeat: true, maxAttempts: 1 });
+  enqueue(db, { type: 'takes.plan', payload: { contentId, chain: true, ...planAsks(db, contentId, ready) }, idempotencyKey: `takes.plan:chain:${contentId}`, allowRepeat: true, maxAttempts: 1 });
   return { next: 'takes.plan' };
 }
 

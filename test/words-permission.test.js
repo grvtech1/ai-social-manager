@@ -1,0 +1,232 @@
+// The words of his recording go to Google's free AI only when he was told so about every take of the video, whichever route asks: the first
+// edit, the picture plan, the chat, the older take review, a Riso card. "Simple rules" is a no, and it stays one. Made-up words; the network
+// is a stand-in that counts.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { z } from 'zod';
+import { HERE, addFile, filmed } from './heard-here-helpers.js';
+import { FIRST, KEYS, SECOND, CTX, WISH, call, edited, handlersOf, job, kept, label, page, press, pressed, queued, refused, sentBy, video } from './words-permission-helpers.js';
+import { structuredCall } from '../src/ai/llm.js';
+import { heardFiles, saidPackage } from '../src/content/his-words.js';
+import { addVersion, createContentItem, currentVersion } from '../src/content/store.js';
+import { aboutNow } from '../src/content/edit-propose/job.js';
+import { proposeEdits } from '../src/content/edit-propose/propose.js';
+import { startFullAi } from '../src/content/full-ai.js';
+import { newId, nowIso, parseJson } from '../src/core/util.js';
+
+test('"simple rules" is kept as a no: nothing goes then, and nothing goes at a later step', async (t) => {
+  const v = video('google', 'google');
+  assert.equal((await call(v, 'POST', `/api/content/${v.contentId}/editor/first/make`, { ai: false, reader: 'google' })).status, 202);
+  assert.ok(!kept(v).includes('google'), `kept: ${kept(v)}`);
+  for (const [type, payload] of [['editor.first-edit', { ai: false }], ['takes.transcribe', {}], ['editor.first-edit', { ai: true }]]) {
+    assert.deepEqual((await job(t, v, type, payload)).sent, [], type);
+  }
+  assert.equal((await call(v, 'GET', `/api/content/${v.contentId}/takes`)).data.aiNotAsked, false, 'he chose the rules: Edit does not say that the app forgot to tell him');
+});
+
+test('a no can be taken back with the next press', async (t) => {
+  const v = video('google', 'google');
+  await call(v, 'POST', `/api/content/${v.contentId}/editor/first/make`, { ai: false, reader: 'google' });
+  v.db.run("UPDATE jobs SET status = 'succeeded'");
+  assert.equal((await press(v, 'editor.first-edit')).status, 202);
+  assert.deepEqual(kept(v), ['google', 'google']);
+  assert.ok((await queued(t, v, 'editor.first-edit')).sent.length > 0);
+});
+
+test('with no AI to ask, the rules are not a no: a key saved later is still said in Edit', async (t) => {
+  const v = video('none', 'none');
+  await call(v, 'POST', `/api/content/${v.contentId}/editor/first/make`, { ai: false, reader: 'none' });
+  assert.deepEqual(kept(v), ['none', 'none']);
+  await job(t, v, 'editor.first-edit', { ai: false });
+  assert.equal((await call(v, 'GET', `/api/content/${v.contentId}/takes`)).data.aiNotAsked, true);
+});
+
+test('a take with nothing kept, alone or beside one he was told about: nothing goes', async (t) => {
+  for (const told of [[], ['google'], [undefined, 'google']]) assert.deepEqual((await job(t, video(...told), 'takes.transcribe')).sent, [], JSON.stringify(told));
+  assert.ok((await job(t, video('google', 'google'), 'takes.transcribe')).sent.length > 0);
+});
+
+test('"Write the words again" on one take speaks for that take only', async () => {
+  const v = video('none', 'none');
+  const { asks } = await page(v, 'takes.transcribe');
+  assert.equal((await call(v, 'POST', `/api/content/${v.contentId}/takes/transcribe`, { again: [v.ids[1]], reader: 'google', asks })).status, 202);
+  assert.deepEqual(kept(v), ['none', 'google']);
+});
+
+test('the picture plan and the chat ask no AI about a recording he was not told about', async (t) => {
+  for (const told of [['none', 'none'], ['google'], ['rules', 'rules']]) {
+    const v = await edited(t, ...told);
+    const plan = await pressed(t, v, 'content.storyboard');
+    assert.deepEqual([plan.sent, plan.error], [[], null], 'the plan is made by the rules');
+    const chat = await pressed(t, v, 'content.edit_chat');
+    assert.deepEqual(chat.sent, []);
+    assert.equal(chat.error.code, 'words_not_told');
+  }
+});
+
+test('when he was told, only Google gets them, and not what he left out', async (t) => {
+  const v = await edited(t, 'google', 'google');
+  const version = currentVersion(v.db, v.contentId);
+  const secret = version.package.takePlan.lines.find((l) => /secret/.test(l.text));
+  const pkg = { ...version.package, takePlan: { ...version.package.takePlan, lines: version.package.takePlan.lines.map((l) => (l === secret ? { ...l, status: 'dropped' } : l)) } };
+  assert.match(pkg.scenes.map((s) => s.narration).join(' '), /secret/, 'the script still holds the sentence');
+  addVersion(v.db, v.contentId, pkg, { createdBy: 'owner', note: 'one sentence left out', actor: 'owner' });
+  for (const type of ['content.edit_chat', 'content.storyboard']) {
+    const { sent } = await pressed(t, v, type);
+    assert.ok(sent.length > 0, type);
+    assert.deepEqual([...new Set(sent.map((s) => s.host))], ['generativelanguage.googleapis.com'], type);
+    assert.ok(sent.every((s) => /dukaan/.test(s.body) && !/secret/.test(s.body)), type);
+  }
+});
+
+test('words cut inside a sentence are left out too', async (t) => {
+  const v = await edited(t, 'google', 'google');
+  const { package: pkg } = currentVersion(v.db, v.contentId);
+  const at = SECOND.words.findIndex((w) => w.text === 'secret');
+  const cut = SECOND.words[at];
+  const next = { ...pkg, takePlan: { ...pkg.takePlan, wordCuts: [{ takeId: v.ids[1], ranges: [{ firstWord: at, lastWord: at, from: cut.start, to: cut.end }] }] } };
+  const said = saidPackage(v.db, v.contentId, next).scenes.map((s) => s.narration).join(' ');
+  assert.match(said, /mera bhaav kisi ko mat batana/);
+  assert.doesNotMatch(said, /secret/);
+  assert.match(next.scenes.map((s) => s.narration).join(' '), /secret/, 'the package itself is not changed');
+});
+
+test('the door itself: no AI but the one he was told about, for any task that names the video', async (t) => {
+  const ask = (v, task, settings = v.settings) => sentBy(t, () => structuredCall({ db: v.db, secrets: KEYS, settings, task, system: 's', user: 'dukaan', schema: z.object({}), schemaName: 'made-up', contentId: v.contentId }));
+  const free = (v) => ({ ...v.settings, ai: { ...v.settings.ai, provider: 'template', freeFallbacks: true, cacheResponses: false } });
+  const main = (v) => ({ ...v.settings, ai: { ...v.settings.ai, provider: 'anthropic', freeFallbacks: true, cacheResponses: false } });
+  for (const task of ['take_review', 'riso_from_content', 'transliterate', 'a_task_of_next_year']) {
+    const not = await edited(t, 'google');
+    for (const settings of [free(not), main(not)]) {
+      const { sent, error } = await ask(not, task, settings);
+      assert.deepEqual([sent, error.code], [[], 'words_not_told'], task);
+    }
+    const told = await edited(t, 'google', 'google');
+    for (const settings of [free(told), main(told)]) {
+      const { sent } = await ask(told, task, settings);
+      assert.deepEqual([...new Set(sent.map((s) => s.host))], ['generativelanguage.googleapis.com'], task);
+    }
+  }
+});
+
+test('he takes his yes back while the job waits: it is asked again at the moment of sending', async (t) => {
+  const v = video('google', 'google');
+  assert.equal((await press(v, 'editor.first-edit')).status, 202);
+  label(v, v.ids[0], 'rules');
+  assert.deepEqual((await queued(t, v, 'editor.first-edit')).sent, []);
+});
+
+test('the edit changed while the plan or the chat waited: neither goes on with other words', async (t) => {
+  const v = await edited(t, 'google', 'google');
+  for (const type of ['content.edit_chat', 'content.storyboard']) {
+    assert.equal((await press(v, type)).status, 202);
+    const { package: pkg } = currentVersion(v.db, v.contentId);
+    addVersion(v.db, v.contentId, { ...pkg, cover: { text: `Another cover, ${type}` } }, { createdBy: 'owner', note: 'changed', actor: 'owner' });
+    refused(await queued(t, v, type), 'conflict', /edit changed while this waited/);
+  }
+});
+
+test('a video that began with a script and has no take of his keeps its AI as set', async (t) => {
+  const v = filmed(HERE);
+  const { id } = createContentItem(v.db, { title: 'From a script', series: 'ai-in-30', pillar: 'tutorial', language: 'hinglish' });
+  const settings = { ...v.settings, ai: { ...v.settings.ai, provider: 'template', freeFallbacks: true, cacheResponses: false } };
+  for (const task of ['edit_propose', 'storyboard']) {
+    const { sent } = await sentBy(t, () => structuredCall({ db: v.db, secrets: KEYS, settings, task, system: 's', user: 'script', schema: z.object({}), schemaName: 'made-up', contentId: id }));
+    assert.ok(sent.length > 0, task);
+  }
+});
+
+test('suggestions for a recording read only what its video still says: no sentence he left out, no word he cut', async (t) => {
+  const v = await edited(t, 'google', 'google');
+  const { package: pkg } = currentVersion(v.db, v.contentId);
+  const at = FIRST.words.findIndex((w) => w.text === 'ek');
+  const cut = FIRST.words[at];
+  const lines = pkg.takePlan.lines.map((l) => (/secret/.test(l.text) ? { ...l, status: 'dropped' } : l));
+  const wordCuts = [{ takeId: v.ids[0], ranges: [{ firstWord: at, lastWord: at, from: cut.start, to: cut.end }] }];
+  addVersion(v.db, v.contentId, { ...pkg, takePlan: { ...pkg.takePlan, lines, wordCuts } }, { createdBy: 'owner', note: 'left out', actor: 'owner' });
+  let asked = null;
+  const settings = { ...v.settings, aiEdit: { ...v.settings.aiEdit, proposals: true } };
+  await assert.rejects(proposeEdits({ db: v.db, secrets: KEYS, settings, contentId: v.contentId, request: 'make it faster', about: { ...aboutNow(v.db, settings, v.contentId), told: false }, aiCall: async (args) => { asked = args.user; throw new Error('made up'); } }), (e) => asked !== null || assert.fail(e.message));
+  assert.match(asked, /dukaan ka invoice printer/);
+  assert.doesNotMatch(asked, /secret|bhaav/);
+  const listed = [...asked.matchAll(/^W(\d+) (\S+) /gm)].map(([, i, text]) => [Number(i), text]);
+  assert.ok(listed.length > 5);
+  assert.ok(!listed.some(([i, text]) => i === at && text === 'ek'), 'the cut word is not listed');
+  assert.ok(listed.filter(([, text]) => text === 'invoice').every(([i]) => FIRST.words[i].text === 'invoice'), 'a listed word keeps its own number');
+  assert.doesNotMatch(asked, /dukaan ke ek kaam/, 'and it is not in the sentence or the caption');
+});
+
+test('a version made since then in another way does not make them anyone else\'s words', async (t) => {
+  const v = await edited(t, 'here', 'here');
+  const { package: pkg } = currentVersion(v.db, v.contentId);
+  addVersion(v.db, v.contentId, { ...pkg, generation: { ...pkg.generation, method: 'ai', provider: 'gemini' } }, { createdBy: 'owner', note: 'other origin', actor: 'owner' });
+  const { sent } = await pressed(t, v, 'content.storyboard');
+  assert.deepEqual(sent, []);
+});
+
+test('an AI voice does not read a recording: its words would go to the voice service', async (t) => {
+  const v = await edited(t, 'google', 'google');
+  const before = currentVersion(v.db, v.contentId).id;
+  const { sent, error } = await sentBy(t, () => startFullAi(v.db, { ...v.settings, production: { ...v.settings.production, voice: { ...v.settings.production.voice, elevenlabsVoiceId: 'made-up' } } }, { has: () => true, get: async () => 'made-up' }, v.contentId, { voiceEngine: 'elevenlabs', aiClipsEngine: null }));
+  assert.deepEqual([sent, error?.message], [[], 'This video uses your recording. Change it in Edit.']);
+  assert.equal(currentVersion(v.db, v.contentId).id, before);
+});
+
+test('suggestions for a script video with a clip or a voice file of his: the page must have told him', async (t) => {
+  for (const kind of ['presenter_video', 'audio_narration']) {
+    const v = filmed(HERE);
+    const { id } = createContentItem(v.db, { title: 'From a script', series: 'ai-in-30', pillar: 'tutorial', language: 'hinglish' });
+    const file = newId('ast');
+    v.db.run("INSERT INTO assets (id, content_id, kind, path, original_name, origin, license, attribution, usage_rights, created_at) VALUES (?, ?, ?, 'x.mp4', 'x.mp4', 'user_upload', '', '', 'owned', ?)", file, id, kind, nowIso());
+    const ask = (task, toldNow) => sentBy(t, () => structuredCall({ db: v.db, secrets: KEYS, settings: { ...v.settings, ai: { ...v.settings.ai, provider: 'template', freeFallbacks: true, cacheResponses: false } }, task, system: 's', user: 'dukaan', schema: z.object({}), schemaName: 'made-up', contentId: id, toldNow }));
+    const not = await ask('edit_propose', []);
+    assert.deepEqual([not.sent, not.error.code], [[], 'words_not_told'], kind);
+    const told = await ask('edit_propose', heardFiles(v.db, id));
+    assert.deepEqual([...new Set(told.sent.map((s) => s.host))], ['generativelanguage.googleapis.com'], kind);
+    assert.ok((await ask('storyboard', [])).sent.length > 0, 'his script alone goes as before');
+  }
+});
+
+test('a "google" kept by an older app is not a yes: it was kept for "simple rules" too', async (t) => {
+  const v = video();
+  v.db.run("UPDATE assets SET meta_json = json_set(meta_json, '$.reader', 'google') WHERE content_id = ?", v.contentId);
+  assert.deepEqual((await job(t, v, 'takes.transcribe')).sent, []);
+  assert.equal((await call(v, 'GET', `/api/content/${v.contentId}/takes`)).data.aiNotAsked, true, 'and Edit says how to ask the AI');
+});
+
+test('"simple rules" pressed while the AI edit waits: that press is refused, the no is kept, and the waiting edit sends nothing', async (t) => {
+  const v = video('google', 'google');
+  assert.equal((await press(v, 'editor.first-edit')).status, 202);
+  assert.equal((await call(v, 'POST', `/api/content/${v.contentId}/editor/first/make`, { ai: false, reader: 'google' })).status, 409);
+  assert.deepEqual(kept(v), ['rules', 'rules']);
+  assert.deepEqual((await job(t, v, 'editor.first-edit', { ai: true })).sent, []);
+});
+
+test('he was told, and the other free AIs are switched off: Google still answers', async (t) => {
+  const v = await edited(t, 'google', 'google');
+  const settings = { ...v.settings, ai: { ...v.settings.ai, freeFallbacks: false, cacheResponses: false } };
+  const { sent } = await sentBy(t, () => structuredCall({ db: v.db, secrets: KEYS, settings, task: 'transliterate', system: 's', user: 'dukaan', schema: z.object({}), schemaName: 'made-up', contentId: v.contentId }));
+  assert.deepEqual([...new Set(sent.map((s) => s.host))], ['generativelanguage.googleapis.com']);
+});
+
+test('a refusal names a way out that works for every video: the page where he asks says who reads the words', async (t) => {
+  const v = await edited(t, 'none', 'none');
+  const { error } = await pressed(t, v, 'content.edit_chat');
+  assert.match(error.hint, /Ask for changes/);
+});
+
+test('the picture plan and the chat keep which edit he pressed for', async () => {
+  const v = video('none', 'none');
+  v.db.run("UPDATE jobs SET status = 'succeeded'");
+  const { error } = await (async () => { try { await handlersOf(v)['takes.transcribe']({ contentId: v.contentId, only: v.ids }, CTX); return {}; } catch (err) { return { error: err }; } })();
+  assert.equal(error, undefined);
+  const { id } = currentVersion(v.db, v.contentId);
+  const files = [...v.ids].sort().map((file) => ({ id: file, rev: 0 }));
+  for (const [type, more] of [['content.edit_chat', { text: WISH }], ['content.storyboard', {}]]) {
+    assert.equal((await press(v, type)).status, 202, type);
+    const { asked: { takes, ...asked }, ...rest } = parseJson(v.db.get('SELECT payload_json FROM jobs WHERE type = ? ORDER BY created_at DESC LIMIT 1', type).payload_json);
+    assert.deepEqual([rest, asked], [{ contentId: v.contentId, ...more }, { versionId: id, reader: 'google', files, draftRev: 0 }], type);
+    assert.match(takes, /^[0-9a-f]{64}$/, type);
+    v.db.run("UPDATE jobs SET status = 'succeeded'");
+  }
+});

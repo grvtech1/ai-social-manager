@@ -114,12 +114,14 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, r
     busy = true; say = null; done = null; draw();
     return run(async () => {
       try {
-        const { jobId, status, alreadyRunning } = await api('POST', `${base}/propose`, { request: last.wish, attempt: last.tries });
+        const { jobId, status, alreadyRunning } = await api('POST', `${base}/propose`, { request: last.wish, attempt: last.tries, baseVersionId: state().s.raw.editor.baseVersionId, draftRev: rev(), ...(['google', 'here'].includes(view?.reader) ? { reader: view.reader, files: view.files, takes: view.takes } : {}) });
         if (alreadyRunning) { last = { ...last, tries: last.tries - 1 }; watch.stop(); await read({ inTurn: true }); return; } // another window's wish: that one is shown, his own stays in the box
         view = { ...view, id: jobId, status, request: last.wish, state: undefined, proposal: undefined, error: undefined };
         tell(A.working);
         watch.stop(); late = false; watch.next();
       } catch (err) {
+        if (['suggest_files_changed', 'reader_changed'].includes(err?.code)) await read({ inTurn: true }); // the page says again who reads what
+        if (err?.code === 'suggest_stale') await readAgain(); // the edit moved on in another window
         if (err?.code === 'suggest_not_enabled') off(); else report(errorText(err), true);
       }
     }, { readOnly: true }).finally(() => { busy = false; settle('h2'); });

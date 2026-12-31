@@ -14,6 +14,7 @@ const SPEC = { sourceId: 's1', marks: [{ text: 'the proving line', word: 'line' 
 // SPEC without the spoken words: they belong to the scene the page was timed to.
 const UNTIMED = { ...SPEC, marks: [{ text: 'the proving line' }], stamps: [{ text: 'careful', kind: 'warn' }] };
 const shot = () => ({ ...page(true), marks: ['the proving line'], stamps: ['careful'], click: null, spec: SPEC });
+const ASKS = { versionId: 'ver_1', draftRev: 3, reader: 'google', files: [{ id: 'ast_t', rev: 1 }] };
 const plan = (o = {}) => planOf(answer({
   splitOrder: { presenter: 'camera' },
   points: [
@@ -24,6 +25,7 @@ const plan = (o = {}) => planOf(answer({
     point(5, { role: 'cta' }),
   ],
   recordings: [{ assetId: 'ast_rec', name: 'screen.mp4' }],
+  asks: ASKS,
   ...o,
 }));
 const tools = (n, model = plan()) => toolsOf(model.scenes[n - 1], model);
@@ -124,7 +126,7 @@ test('making the plan again asks and says how many of his own picks stay', async
   await s.press({ plan: 'ask-again' });
   assert.equal(s.sent.length, 0);
   await s.press({ planAsk: 'go' });
-  assert.deepEqual(s.sent, [['make', 'c1', 'ver_1']]);
+  assert.deepEqual(s.sent, [['make', 'c1', 'ver_1', ASKS]], 'with the edit and the files that the page showed');
 });
 
 test('the open sheet has the tools; a video that is not from an AI voice says why it has none', () => {

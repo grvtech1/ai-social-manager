@@ -150,6 +150,8 @@ export function takesModel({ id = null, answer, words, jobs, video, changed, kee
     strips: Object.freeze(first ? [first, ...strips.filter((s) => s !== first)] : []),
     first: first?.id ?? null,
     planAt: plan?.madeAt ?? null,
+    toHear: answer.toHear ?? null, // the takes without words that this page shows: sent with the same press
+    asks: answer.asks ?? null, // the takes as this page shows them, as the server marked them: sent with it too
     reader: answer.reader, // who the page says reads the words: sent with a press that starts the hearing
     busy: active.length > 0,
     work: workLine(answer, active),

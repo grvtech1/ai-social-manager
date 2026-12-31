@@ -57,8 +57,8 @@ test('routeRecording: the recording becomes the camera clip without a render, an
   const pkg = currentVersion(db, contentId).package;
   assert.deepEqual([pkg.presenter.mode, pkg.presenter.assetId, pkg.presenter.focusY, pkg.presenter.background], ['camera', asset.id, 0.35, 'studio']);
   assert.equal(jobs(db, 'content.render').length, 0, 'nothing renders before the join');
-  const queued = jobs(db, 'takes.from_recording');
-  assert.deepEqual(queued.map((j) => j.payload), [{ contentId, assetId: asset.id, auto: true }]);
+  const [{ payload }, ...others] = jobs(db, 'takes.from_recording');
+  assert.deepEqual([payload, others], [{ contentId, assetId: asset.id, auto: true }, []]);
   assert.match(getItem(db, contentId).state_reason, /AI Edit is cutting your recording/);
   db.run("UPDATE content_items SET state = 'approved' WHERE id = ?", contentId);
   assert.equal(routeRecording(db, settings, asset), null, 'an approved video is not changed: the usual upload rules answer');
@@ -88,8 +88,10 @@ test('afterTranscribe and afterPlan: each step queues the next; a line he did no
   const settings = settingsFor(db);
   const { contentId, asset } = videoWithRecording(db, settings);
   routeRecording(db, settings, asset);
-  assert.deepEqual(afterTranscribe(db, contentId, { transcribed: 1, where: 'kaggle', notKept: [] }), { next: 'takes.plan' });
-  assert.deepEqual(jobs(db, 'takes.plan').map((j) => j.payload), [{ contentId, auto: true }]);
+  assert.deepEqual(afterTranscribe(db, contentId, { transcribed: 1, where: 'kaggle', notKept: [] }, () => {}, { asks: true }), { next: 'takes.plan' });
+  const [{ payload: { asked, ...payload } }, ...others] = jobs(db, 'takes.plan');
+  assert.deepEqual([payload, others], [{ contentId, auto: true }, []]);
+  assert.deepEqual([asked.versionId, asked.reader, asked.files.map((f) => f.rev)], [currentVersion(db, contentId).id, 'google', [0]], 'the edit, the reader and the answers of that moment');
   assert.deepEqual(afterPlan(db, contentId, { versionNo: 3, missing: [], undecided: 2 }), { waitingForHim: true });
   assert.equal(jobs(db, 'takes.join').length, 0);
   assert.match(getItem(db, contentId).state_reason, /AI Edit waits for you: 2 line\(s\) of the script are not in your recording/);
