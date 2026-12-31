@@ -246,9 +246,9 @@ test('the weekly learning scores no post of an unknown audience and no share tha
   assert.equal((await app.post('/api/learning/update', {})).body.data.scoredPosts, 1);
 });
 
-test('a share is drawn only with enough views read beside it, not with views counted weeks later', async () => {
+test('a share is drawn only with enough views read beside it, not with views counted a day later', async () => {
   const app = appFor('drawn');
-  addVideo(app.db, { readings: [skip(30, 72), views(40, 72), views(5000, 400)] });
+  addVideo(app.db, { readings: [skip(30, 64), views(600, 88)] }); // counted a day after the share was read
   addVideo(app.db, { readings: [skip(30, 72), views(600, 72)] });
   const { posts } = await app.get('/api/analytics/summary');
   assert.equal(measured(posts, 'instagram', 'skipped').rows.length, 1);

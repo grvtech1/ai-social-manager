@@ -296,7 +296,7 @@ test('eight videos a side that overlap name no series', () => {
   const app = appFor('weekly-mixed');
   series(app, 'Alpha', eight(1).map((i) => i * 10));
   series(app, 'Beta', eight(1).map((i) => i * 10 + 5));
-  assert.doesNotMatch(reportOf(app), /people watched (more|less) of/);
+  assert.doesNotMatch(reportOf(app), /people watched (the )?(more|less|most|least) of/);
 });
 
 test('a report saved by the older method does not repeat its claims', async () => {
