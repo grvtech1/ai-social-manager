@@ -76,17 +76,12 @@ test('facebookVersionCheck: a cut that leaves points out is a warning listing th
   assert.equal(facebookVersionCheck({ settings: { publishing: { platforms: ['youtube'] } }, dur: 104, fb: null, fileExists: false }), null, 'no Facebook: no check');
 });
 
-test('durationCheck: his own target is named as his choice, apart from what the platforms take', async () => {
+test('durationCheck: a video only Facebook would not take as it is passes here (facebook.version offers its cut)', async () => {
   const { durationCheck } = await import('../src/qc/checks.js');
-  const p = { durationMinSeconds: 20, durationMaxSeconds: 88 };
-  assert.equal(durationCheck(70, p).status, 'pass');
-  const long = durationCheck(95, p);
-  assert.equal(long.status, 'warn');
-  assert.match(long.detail, /your 20–88 s target/);
-  assert.match(long.detail, /not a platform limit/);
-  assert.match(long.detail, /Facebook Reels 90 s/);
-  assert.equal(durationCheck(2, p).status, 'fail');
-  assert.equal(durationCheck(181, p).status, 'fail');
+  const platforms = ['youtube', 'instagram', 'facebook'];
+  assert.equal(durationCheck(95, { platforms }).status, 'pass');
+  assert.equal(durationCheck(2, { platforms }).status, 'fail');
+  assert.equal(durationCheck(181, { platforms }).status, 'fail');
 });
 import './helpers.js';
 

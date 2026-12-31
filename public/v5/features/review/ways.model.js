@@ -24,6 +24,7 @@ export function wayTo(d, check, workshop) {
   const id = d?.item?.id;
   if (!id) return null;
   if (PUBLISHED_WORDS.has(check.id)) return link('#/post/', id, WAYS.post);
+  if (check.id === 'facebook.version') return link('#/post/', id, WAYS.facebook); // where the Facebook version is made and watched
   if (isFixed(d)) return null;
   if (workshop === 'edit') {
     if (!Object.hasOwn(EDIT, check.id)) return null;

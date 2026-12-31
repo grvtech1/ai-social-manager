@@ -8,6 +8,17 @@ import { redactString } from '../core/logger.js';
 import { isRecordingOrigin } from '../content/recording-origin.js';
 
 const GENERIC = 'The script could not be written. Try again.';
+// The words src/content/script-failure.js writes on a video whose script job gave up: NOT_WRITTEN: why. AGAIN
+export const NOT_WRITTEN = 'Script not written';
+export const AGAIN = 'Press Try again.';
+
+/** The reason alone, as a sentence, from the words on the video; '' when they are not ours. */
+function whyNotWritten(reason) {
+  const text = String(reason ?? '');
+  if (!text.startsWith(`${NOT_WRITTEN}: `)) return '';
+  const why = text.slice(NOT_WRITTEN.length + 2).replace(` ${AGAIN}`, '');
+  return why.charAt(0).toUpperCase() + why.slice(1);
+}
 const ERROR_MAX = 200;
 const ACTIVE = ['queued', 'running', 'paused'];
 const JOB = "type = 'content.script' AND json_extract(payload_json, '$.contentId') = ?";
@@ -66,6 +77,10 @@ export function scriptState(db, contentId, version) {
   const active = db.get(`SELECT id FROM jobs WHERE ${JOB} AND status IN (${ACTIVE.map(() => '?').join(',')}) ORDER BY created_at DESC LIMIT 1`, contentId, ...ACTIVE);
   if (active) return done('writing', null, active.id);
   const newest = db.get(`SELECT status, last_error, created_at FROM jobs WHERE ${JOB} ORDER BY created_at DESC LIMIT 1`, contentId);
-  if (newest?.status === 'failed' && (!version || newest.created_at > version.created_at)) return done('failed', plainError(newest.last_error));
+  if (newest?.status === 'failed' && (!version || newest.created_at > version.created_at)) {
+    // The reason written on the video (src/content/script-failure.js), else the job's own message cleaned.
+    const why = whyNotWritten(db.get('SELECT state_reason FROM content_items WHERE id = ?', contentId)?.state_reason);
+    return done('failed', why || plainError(newest.last_error));
+  }
   return done(version ? 'ready' : 'none');
 }

@@ -25,6 +25,7 @@ import { createShareListener } from './publishing/share-listener.js';
 import { createQuickTunnel } from './publishing/quick-tunnel.js';
 import { revokeAllShares } from './publishing/shares.js';
 import { recoverDrafts } from './content/edit-drafts.js';
+import { healScriptReasons } from './content/script-failure.js';
 import { createGuard, createRouter, fail, readBody, REQUEST_TIME_MS, send, serveFile, SECURITY_HEADERS } from './web/http.js';
 import { newSessionKey, safeEqual, sessionCookie } from './web/session.js';
 import { SHELLS, pickShell, parseUi, readUiCookie, sameFileAs, switchAllowed, switchTarget, uiCookie, uiSettingFrom } from './web/ui-switch.js'; // R4-V2 F1
@@ -164,6 +165,8 @@ async function main() {
     }
   }
   if (recovered.requeued || recovered.stopped || recovered.needsReconciliation.length) log.warn('recovered interrupted jobs at start-up', { requeued: recovered.requeued, stopped: recovered.stopped, reconciling: recovered.needsReconciliation.length });
+  const told = healScriptReasons(db); // scripts that gave up before the reason was written on the video
+  if (told) log.info(`wrote why on ${told} video(s) whose script was not written`);
 
   // Slice 6 (M2): scan for editor drafts that had unsaved changes when the server last stopped.
   // Drafts are durable in SQLite; this scan surfaces them so the UI can show a recovery banner.

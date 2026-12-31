@@ -30,6 +30,7 @@ import { cardStyleId, CARD_STYLE_LABELS } from '../media/card-style.js';
 import { latestPreview, previewAllowed } from '../content/preview-job.js';
 import { AppError, conflict, invalid } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
+import { lookedAt } from '../qc/looked.js';
 
 /** The video's card style as AI Edit shows it: his choice ('auto' = by the topic's kind), what it draws in, what auto picks. */
 function cardStyleView(settings, pkg) {
@@ -66,7 +67,7 @@ function pointView(db, pkg, scene, index) {
   const sb = pkg.storyboard?.scenes.find((x) => x.sceneId === scene.id) ?? null;
   const b = scene.broll;
   const kind = scene.visual.type === 'media' || b?.kind === 'recording' ? 'own' : b?.kind === 'page' ? 'page' : b?.kind === 'motion' ? b.motion.type : b?.kind ?? 'face';
-  const asset = b?.kind === 'page' && b.assetId ? db.get('SELECT id, path, original_name, privacy_checked, created_at, meta_json FROM assets WHERE id = ?', b.assetId) : null;
+  const asset = b?.kind === 'page' && b.assetId ? db.get('SELECT id, path, original_name, privacy_checked, sha256, created_at, meta_json FROM assets WHERE id = ?', b.assetId) : null;
   return {
     n: index + 1,
     sceneId: scene.id,
@@ -80,7 +81,7 @@ function pointView(db, pkg, scene, index) {
     show: scene.shot === 'cutaway' ? 'full' : scene.layout === 'split' ? 'half' : 'face',
     storyboard: sb ? { kind: sb.kind, by: sb.by, why: sb.why, notes: sb.notes, changed: sb.kind !== kind } : null,
     // Every word the page clip draws, beside the lines it highlights.
-    page: asset ? { assetId: asset.id, url: mediaUrl(paths.data, asset.path), name: asset.original_name, privacyChecked: Boolean(asset.privacy_checked), capturedAt: parseJson(asset.meta_json, {}).capturedAt ?? asset.created_at, marks: b.page.marks.map((m) => m.text), stamps: (b.page.stamps ?? []).map((s) => s.text), typing: b.page.type?.text ?? null, click: b.page.click?.text ?? null, spec: b.page } : null,
+    page: asset ? { assetId: asset.id, url: mediaUrl(paths.data, asset.path), name: asset.original_name, privacyChecked: lookedAt(db, asset), capturedAt: parseJson(asset.meta_json, {}).capturedAt ?? asset.created_at, marks: b.page.marks.map((m) => m.text), stamps: (b.page.stamps ?? []).map((s) => s.text), typing: b.page.type?.text ?? null, click: b.page.click?.text ?? null, spec: b.page } : null,
     motion: b?.kind === 'motion' ? b.motion : null,
   };
 }

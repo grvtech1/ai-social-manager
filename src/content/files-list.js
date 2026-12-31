@@ -3,6 +3,7 @@
 // voice pieces, finished exports).
 import { assetUses } from './asset-uses.js';
 import { parseJson } from '../core/util.js';
+import { lookedAt } from '../qc/looked.js';
 
 export const GROUPS = Object.freeze({
   takes: ['take_video', 'presenter_video', 'audio_narration', 'avatar_video', 'voice_ref'],
@@ -55,7 +56,7 @@ export function metaOf(db, row) {
 function allRows(db) {
   const kinds = [...GROUP_OF.keys()];
   return db.all(
-    `SELECT id, kind, path, original_name, license, attribution, usage_rights, privacy_checked, content_id, created_at, octet_length(meta_json) AS meta_size
+    `SELECT id, kind, path, original_name, license, attribution, usage_rights, privacy_checked, sha256, content_id, created_at, octet_length(meta_json) AS meta_size
      FROM assets WHERE kind IN (${kinds.map(() => '?').join(',')}) AND NOT (kind = 'presenter_video' AND IFNULL(rights_note, '') = ?)
      ORDER BY created_at DESC, id DESC`,
     ...kinds, JOINED_NOTE,
@@ -117,7 +118,7 @@ export function listFiles(db, { kind = '', q = '', after = '' } = {}, look) {
       license: row.license ?? '',
       credit: row.attribution ?? '',
       needsLook: NEEDS_LOOK.has(row.kind),
-      checked: row.privacy_checked === 1,
+      checked: lookedAt(db, row),
       missing: url === null,
       url,
       video: titles.has(row.content_id) ? { id: row.content_id, title: titles.get(row.content_id) } : null,

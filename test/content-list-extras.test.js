@@ -71,7 +71,7 @@ test('listExtras: the topic title when the video came from a topic, and every fi
   assert.equal(c6.topic, 'Hackers disrupt refrigeration systems');
   assert.equal(out.find((i) => i.id === 'c1').topic, null);
   for (const [i, row] of out.entries()) {
-    const { coverUrl, frameUrl, renderedAt, topic, approvalId, editable, fromRecording, cloudRender, planWaits, editWaits, soundWaits, noWords, hears, hearsBeside, ...rest } = row;
+    const { coverUrl, frameUrl, renderedAt, topic, approvalId, editable, fromRecording, cloudRender, planWaits, editWaits, soundWaits, noWords, hears, hearsBeside, aside, ...rest } = row;
     assert.deepEqual(rest, items[i], 'the original row, unchanged, in the same order');
   }
   assert.notEqual(out, items, 'a new array; the rows given are not edited');
@@ -123,7 +123,8 @@ test('listExtras: four queries for the whole list, and none for an empty one', (
   listExtras(counting, items, paths.data);
   // release 11: one more, for the stills of the takes of every video with no cover (one query whatever the length of the list)
   // and one for the changes that wait in Edit (one query over the drafts)
-  assert.ok(calls <= 8, `${calls} queries`);
+  // 31 Dec: one more, for what is set aside and what stands on each unfinished piece (one query for the whole list)
+  assert.ok(calls <= 9, `${calls} queries`);
   calls = 0;
   assert.deepEqual(listExtras(counting, [], paths.data), []);
   assert.equal(calls, 0);
@@ -147,7 +148,8 @@ test('listExtras: approvalId is the newest approval of the video that is not rev
 test('GET /api/content sends the rows through listExtras (the one change to the route)', () => {
   const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'web', 'api-content.js'), 'utf8');
   const route = src.slice(src.indexOf("router.get('/api/content',"), src.indexOf("router.get('/api/content/:id',"));
-  assert.match(route, /listExtras\(db, listContent\(db, \{ state: url\.searchParams\.get\('state'\) \|\| null \}\), paths\.data\)/);
+  assert.match(route, /listContent\(db, \{ state \}\)/);
+  assert.match(route, /listExtras\(db, state \? rows : withAside\(db, rows\), paths\.data\)/);
 });
 
 test('cloudRender: a video in an unfinished cloud batch is queued or running; a finished batch or none says null', () => {

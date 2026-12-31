@@ -218,7 +218,7 @@ export const STRINGS = Object.freeze({
     noChecks: 'The checks have not run on this video yet.',
     fbCut: 'Facebook gets its own shorter cut of this video. Watch and confirm it on the Post screen.',
     checksTitle: 'Checks',
-    groups: Object.freeze({ fix: 'To fix first', okNeeded: 'Needs your OK', yours: 'For you to check', yoursDone: 'Checked by you', warn: 'Worth a look' }),
+    groups: Object.freeze({ fix: 'To fix first', okNeeded: 'Needs your OK', yours: 'For you to check', yoursDone: 'Checked by you', care: 'Check before you post', warn: 'About this video' }),
     passed: 'Passed',
     tick: Object.freeze({ one: 'Tick your check', many: 'Tick your {n} checks' }),
     unknownCheck: 'A check with no description yet',

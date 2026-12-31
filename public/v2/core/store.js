@@ -72,7 +72,10 @@ export function createAppData({ api, query: ask = query, invalidate: drop = inva
         ask('app:jobs', fetchJobs, opts),
         readBadges(),
       ]);
-      const snap = snapshot({ videos: buildVideos({ items, posts, jobs: active }), overview });
+      const all = buildVideos({ items, posts, jobs: active });
+      // What he set aside is in no list and no number; My videos shows it in its own closed place.
+      const aside = Object.freeze(all.filter((v) => v.aside?.at));
+      const snap = Object.freeze({ ...snapshot({ videos: Object.freeze(all.filter((v) => !v.aside?.at)), overview }), aside });
       store.set({ status: 'ready', snapshot: snap, error: null, loadedAt: now(), badges: extra });
       win?.dispatchEvent(new CustomEvent('app:counts', { detail: appCountsDetail(snap, extra) }));
     } catch (err) {

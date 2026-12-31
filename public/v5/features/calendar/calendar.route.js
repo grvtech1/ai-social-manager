@@ -55,7 +55,7 @@ export async function mount(view, route) {
   const manual = () => settings?.publishing?.mode === 'export_only';
   const videos = () => appData.store.get().snapshot?.videos ?? [];
   const today = () => todayIn(Date.now(), tz());
-  const week = () => buildWeek({ videos: videos(), plans: plan ?? [], now: Date.now(), tz: tz(), time: time(), start: at.start, readyId: readyId(videos()) });
+  const week = () => buildWeek({ videos: videos(), aside: appData.store.get().snapshot?.aside ?? [], plans: plan ?? [], now: Date.now(), tz: tz(), time: time(), start: at.start, readyId: readyId(videos()) });
   const say = (text) => { $('cal-say').textContent = text; };
   const focusKey = (key) => view.querySelector(`[data-focus="${key}"]`)?.focus();
   const focusFirst = (...ids) => document.getElementById(ids.find((id) => document.getElementById(id)))?.focus();

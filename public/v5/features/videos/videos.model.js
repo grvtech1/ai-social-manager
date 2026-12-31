@@ -6,6 +6,7 @@ import { doingOf } from '../home/side.model.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { home } from '../../strings/en.home.js';
 import { EDIT_WAITS } from '../../strings/en.edit-waits.js';
+import { ASIDE } from '../../strings/en.aside.js';
 
 const V = STRINGS.videos;
 const PLATFORM_NAME = STRINGS.post.platform;
@@ -17,6 +18,7 @@ const TAB_OF_COLUMN = Object.freeze({ scripts: 'drafts', making: 'making', ready
 const POST_WORDS = Object.freeze({ check: [V.note.postCheck, V.action.postCheck], open: [V.note.postHeld, V.action.postFix] });
 const PLANNED = new Set(['pending', 'scheduled', 'scheduled_remote', 'uploading']);
 const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+const PLAN_DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }); // the date as written
 const MONTH = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' });
 
 const inWords = (format, at) => (Number.isNaN(Date.parse(at)) ? '' : format.format(new Date(at)));
@@ -37,6 +39,8 @@ function postPlace(failure) {
 const scriptJobs = (video) => video.jobs.filter((j) => j.type === 'content.script');
 
 const DRAFT = Object.freeze(['idea', 'record']);
+// The server's words on a video whose script job gave up (src/content/script-failure.js).
+const NOT_WRITTEN = 'Script not written: ';
 
 /** What makes the video now: its own jobs, and the cloud batch it is in. A draft waits for nobody while the app works on it, whatever the work is (Home names it too). */
 function makersOf(video) {
@@ -53,6 +57,7 @@ function stageNow(video, makers) {
 
 function draftPlace(video, stage, workerPaused) {
   if (stage === 'writing') return { note: V.note[waitOf(scriptJobs(video), workerPaused) || stage] };
+  if (video.reason?.startsWith(NOT_WRITTEN) && !scriptJobs(video).length) return { tone: 'bad', note: video.reason.replace(' Press Try again.', ''), says: true, again: true };
   if (video.state === 'rejected') return { tone: 'warn', note: V.note.rejected };
   if (video.state === 'expired') return { note: V.note.expired, action: V.action[video.versionId ? 'script' : 'idea'] };
   return {};
@@ -95,12 +100,19 @@ function whenOf(video, tab) {
   return video.updatedAt;
 }
 
+/** What stands on a piece, in words: its row says it before it is set aside. */
+const standsOn = (a) => Object.freeze([a.planned && fmt(ASIDE.planned, { date: inWords(PLAN_DAY, a.planned) }), a.ready && ASIDE.ready, a.recording && ASIDE.recording].filter(Boolean));
+
 function toRow(video, workerPaused) {
   const place = placeOf(video, workerPaused);
   const at = whenOf(video, place.tab);
   const platforms = place.tab === 'posted' ? Object.keys(PLATFORM_NAME).filter((k) => video.posts.some((p) => p.platform === k && p.state === 'published')) : [];
   return Object.freeze({
     ...place, id: video.id, title: video.title, lang: video.lang, coverUrl: video.coverUrl, frameUrl: video.frameUrl, at, date: inWords(DAY, at), platforms: Object.freeze(platforms),
+    aside: video.aside?.canSetAside ? standsOn(video.aside) : null, // null: no "Set aside" on this row
+    planned: video.aside?.planned ?? null, // the plan date as shown: "Set aside" sends it back
+    again: place.again === true, // its script was not written: "Try again" on the row
+    old: video.aside?.old === true,
   });
 }
 
@@ -119,12 +131,33 @@ function tabToShow(tabs, chosen, searching) {
 }
 
 /**
- * Video[] -> { total, searching, tab, tabs: [{ key, label, count }], groups: [{ label, rows }], count, hidden }. `tab` = the one he chose;
- * `search` keeps the videos whose title holds it (any case), in every tab; `shown` = how many rows of the tab are drawn.
+ * Video[] -> { total, searching, tab, tabs: [{ key, label, count }], groups: [{ label, rows }], count, hidden, old, aside }. `tab` = the
+ * one he chose; `search` keeps the videos whose title holds it (any case), in every tab; `shown` = how many rows of the tab are drawn.
+ * old: the rows "Set aside N old ones" lists; aside: what he set aside (aside = the videos of snapshot.aside), latest first.
  */
-export function videosPage(videos = [], { tab = '', search = '', shown = PAGE, workerPaused = false } = {}) {
+/** The plan dates the page showed for these rows: sent with "Set aside", so an old tab cannot put away a planned video. */
+export function shownPlans(page, ids) {
+  const planned = new Map([...page.groups.flatMap((g) => g.rows), ...page.old].map((r) => [r.id, r.planned]));
+  return Object.fromEntries(ids.filter((id) => planned.get(id)).map((id) => [id, planned.get(id)]));
+}
+
+/**
+ * Where the keyboard goes once a row has left the list (id; null: many left) or come back: data-focus names, the first
+ * one on the page wins. 'away' is the closed place.
+ */
+export function focusAfter(page, id, back = false) {
+  if (back) return [`aside-${id}`, 'away'];
+  const ids = page.groups.flatMap((g) => g.rows).map((r) => r.id);
+  const at = ids.indexOf(id);
+  const near = at < 0 ? [] : [...ids.slice(at + 1, at + 4), ...ids.slice(Math.max(0, at - 3), at).reverse()];
+  return [...near.map((other) => `aside-${other}`), 'away'];
+}
+
+export function videosPage(videos = [], { tab = '', search = '', shown = PAGE, workerPaused = false, aside = [] } = {}) {
   const q = String(search ?? '').trim().toLowerCase();
-  const found = videos.filter((v) => stageOf(v) !== null && (!q || v.title.toLowerCase().includes(q)));
+  const matches = (v) => !q || v.title.toLowerCase().includes(q);
+  const found = videos.filter((v) => stageOf(v) !== null && matches(v));
+  const away = aside.filter(matches).toSorted((a, b) => String(b.aside.at).localeCompare(String(a.aside.at)));
   const rows = newestFirst(found).map((v) => toRow(v, workerPaused));
   const tabs = Object.freeze(TAB_KEYS.map((key) => Object.freeze({ key, label: V.tab[key], count: rows.filter((r) => r.tab === key).length })));
   const open = tabToShow(tabs, tab, q !== '');
@@ -132,6 +165,7 @@ export function videosPage(videos = [], { tab = '', search = '', shown = PAGE, w
   // Posted goes by day. Elsewhere a red mark stands first (the sort is stable: the others keep their order).
   const sorted = open === 'posted' ? mine.toSorted((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0)) : mine.toSorted((a, b) => (b.tone === 'bad') - (a.tone === 'bad'));
   return Object.freeze({
+    old: Object.freeze(q ? [] : rows.filter((r) => r.old)), aside: Object.freeze(away.map((v) => Object.freeze({ id: v.id, title: v.title, lang: v.lang, href: rowFacts(v).href, date: inWords(DAY, v.updatedAt) }))),
     total: rows.length, needs: tabs.find((t) => t.key === 'needs').count, notOut: rows.filter((r) => r.notOut).length, searching: q !== '', tab: open, tabs, count: mine.length, hidden: Math.max(0, mine.length - shown), groups: groupsOf(sorted.slice(0, shown), open),
   });
 }

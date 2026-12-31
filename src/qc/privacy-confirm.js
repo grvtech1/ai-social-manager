@@ -6,6 +6,7 @@
 import { parseJson } from '../core/util.js';
 import { conflict, invalid } from '../core/errors.js';
 import { findingOf, whenText, writtenReason } from './override.js';
+import { lookedAt } from './looked.js';
 
 export const PRIVACY_CHECK = 'privacy.media';
 export const STALE_PRIVACY = 'This version changed after you checked the screens';
@@ -41,8 +42,8 @@ export function privacyGroups(db, render, pkg) {
   const seen = new Set();
   for (const a of Array.isArray(assets) ? assets : []) {
     if (!Object.hasOwn(SCREEN_KINDS, a?.kind)) continue;
-    const row = a.assetId ? db.get('SELECT privacy_checked, path FROM assets WHERE id = ?', a.assetId) : null;
-    if (row ? row.privacy_checked : a.privacy_checked) continue;
+    const row = a.assetId ? db.get('SELECT privacy_checked, sha256, path FROM assets WHERE id = ?', a.assetId) : null;
+    if (row ? lookedAt(db, row) : a.privacy_checked) continue;
     const key = String(a.assetId ?? a.name ?? '');
     if (seen.has(key)) continue;
     seen.add(key);

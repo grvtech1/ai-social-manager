@@ -92,7 +92,7 @@ function screenAsset(db, contentId, { kind = 'screen_recording', name, checked =
   const file = path.join(paths.uploads, `${id}-${name}`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, 'x');
-  db.run("INSERT INTO assets (id, kind, path, sha256, origin, usage_rights, content_id, original_name, privacy_checked, created_at) VALUES (?, ?, ?, 'sha', 'user_upload', 'owned', ?, ?, ?, ?)", id, kind, file, contentId, name, checked ? 1 : 0, nowIso());
+  db.run("INSERT INTO assets (id, kind, path, sha256, origin, usage_rights, content_id, original_name, privacy_checked, created_at) VALUES (?, ?, ?, ?, 'user_upload', 'owned', ?, ?, ?, ?)", id, kind, file, id, contentId, name, checked ? 1 : 0, nowIso()); // other bytes per file
   return id;
 }
 

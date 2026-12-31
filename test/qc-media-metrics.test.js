@@ -41,6 +41,7 @@ before(async () => {
   await make('dimflash', ['-f', 'lavfi', '-i', "smptebars=s=180x320:r=30:d=3,lutyuv=y='val*0.3':enable='between(t,1,1.2)',lutyuv=y='clip(val+25,0,255)':enable='between(t,2,2.2)'"]);
   await make('first03', joined([SRC('smptebars', 0.3), SRC('rgbtestsrc', 1.2)]));
   await make('first08', joined([SRC('smptebars', 0.8), SRC('rgbtestsrc', 1)]));
+  await make('deadfilm', joined([SRC('testsrc', 1), 'color=c=black:s=180x320:r=30:d=1,setsar=1', SRC('smptebars', 7)]));
   await make('loud', sine(0.95), ['-c:a', 'aac', '-b:a', '128k']);
   await make('quiet', sine(0.1), ['-c:a', 'aac', '-b:a', '128k']);
 });
@@ -384,9 +385,22 @@ test('a missing file, a file ffmpeg cannot read and an unknown lane never throw'
   const unreadable = await mediaMetricChecks({ render: { video_path: path.join(dir, 'broken.mp4') }, lane: 'A', log: (line) => logged.push(line) });
   assert.deepEqual(unreadable.map((r) => [r.id, r.status]), [['quality.numbers', 'skipped']], 'a file that is not a video: one skipped row');
   assert.ok(logged.some((l) => /^media metrics: The video could not be read/.test(l)), `the technical reason goes to the log: ${logged}`);
-  assert.deepEqual(await mediaMetricChecks({ render: { video_path: clip.still }, lane: null }), []);
-  assert.deepEqual(await mediaMetricChecks({ render: { video_path: clip.still }, lane: 'Z' }), []);
+  const film = await mediaMetricChecks({ render: { video_path: path.join(dir, 'broken.mp4') }, lane: null, log: (line) => logged.push(line) });
+  assert.deepEqual(film.map((r) => [r.id, r.status]), [['video.black_frames', 'skipped']], 'a finished film nobody could look at says so');
   assert.deepEqual(await mediaMetricChecks({ render: null, lane: 'C' }).then((r) => r.map((x) => x.status)), ['skipped']);
+});
+
+test('a finished film has no lane: only black and frozen picture are looked for, with the limits of his posted films', async () => {
+  const of = async (name, more = {}) => Object.fromEntries((await mediaMetricChecks({ render: { video_path: clip[name], ...more }, lane: null })).map((r) => [r.id, r]));
+  const dead = await of('deadfilm');
+  assert.deepEqual(Object.keys(dead), ['video.black_frames', 'motion.still_run']);
+  assert.equal(dead['video.black_frames'].status, 'warn');
+  assert.match(dead['video.black_frames'].detail, /^1\.\d s of black picture, the first at 1\.\d s/);
+  assert.equal(dead['motion.still_run'].status, 'warn');
+  assert.match(dead['motion.still_run'].detail, /frozen stretch is [67]\.\d s, at [12]\.\d s \(wanted: 6 s/);
+  const fine = await of('still', { video_sha256: 'a' });
+  assert.deepEqual(Object.values(fine).map((r) => r.status), ['pass', 'pass'], '2 s of the same picture is how his videos look');
+  assert.equal((await of('deadfilm', { video_sha256: 'a' }))['motion.still_run'].status, 'pass', 'the same file (its hash) is measured once');
 });
 
 test('mediaMetricChecks on a real clip: one row, and the lane picks the limits', async () => {
@@ -436,7 +450,7 @@ test('laneOf: a lane written by the engine wins, his own recording is lane C, an
 
 // ── wired into runQc ──────────────────────────────────────────────────────────────────────────────
 
-test('runQc adds the seven rows for a recorded video (lane C) and for a marked lane, none for an unmarked synthetic one', async () => {
+test('runQc adds the seven rows for a recorded video (lane C) and for a marked lane, black and frozen picture only for a finished film', async () => {
   const { freshDb, settingsFor } = await import('./helpers.js');
   const { newId, parseJson } = await import('../src/core/util.js');
   const { paths } = await import('../src/config.js');
@@ -479,8 +493,8 @@ test('runQc adds the seven rows for a recorded video (lane C) and for a marked l
   assert.match(media(markedAll)[0].detail, /wanted: 6 or more/, 'lane A: the engine bar');
 
   const noneAll = await rowsOf(filed('indicf5-clone', { scenes: [] }));
-  assert.deepEqual(media(noneAll), [], 'no lane known: no row');
-  assert.deepEqual(separate(noneAll), []);
+  assert.deepEqual(media(noneAll), [], 'no lane known: no numbers row');
+  assert.deepEqual(separate(noneAll).map((c) => [c.id, c.status]), [['video.black_frames', 'pass'], ['motion.still_run', 'pass']], 'only black and frozen picture');
 
   // a skipped row can never ask for a tick: the report result ignores it
   const { summarise } = await import('../src/qc/checks.js');

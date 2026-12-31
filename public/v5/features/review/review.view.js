@@ -64,7 +64,8 @@ const postLink = (m, main = true) => html`<a class="btn${main ? ' k' : ''}" href
 const seeLabel = (m) => {
   const count = (key) => m.groups.find((g) => g.key === key)?.checks.length ?? 0;
   if (count('fix')) return many(count('fix'), CHECK_POST.see.fix);
-  return count('warn') ? many(count('warn'), CHECK_POST.see.warn) : '';
+  const look = count('care') + count('warn');
+  return look ? many(look, CHECK_POST.see.warn) : '';
 };
 
 /** On a phone only: the way down, which all stands under the video there. First to what is wrong, then to his own ticks. */

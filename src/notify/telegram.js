@@ -23,6 +23,7 @@ import { connectionHealth, sendHealthAlerts } from '../ops/health.js';
 import { jobPulse, pulseAlerts, sendPulseAlerts } from '../ops/pulse.js';
 import { sendBigStoryAlerts } from './big-story.js';
 import { SKIPPED_LABEL } from '../publishing/facebook-switch.js';
+import { asideIds } from '../content/set-aside.js';
 
 const STATE_KEY = 'telegram_state';
 const PAIRING_MS = 10 * 60_000;
@@ -242,7 +243,8 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
     const cmd = text.split(/[\s@]/)[0].toLowerCase();
     if (cmd === '/status') return send(statusText(statusData()));
     if (cmd === '/queue') {
-      const items = db.all("SELECT id, title FROM content_items WHERE state = 'review_required' ORDER BY updated_at ASC LIMIT 5");
+      const aside = asideIds(db);
+      const items = db.all("SELECT id, title FROM content_items WHERE state = 'review_required' ORDER BY updated_at ASC").filter((i) => !aside.has(i.id)).slice(0, 5);
       if (!items.length) return send('Nothing is waiting for review.');
       const rows = items.map((i) => [{ text: `▶ ${i.title.slice(0, 50)}`, callback_data: `s:${newAction('send', i.id)}` }]);
       return send(`${items.length} waiting for review. Tap one to get the video:`, { reply_markup: { inline_keyboard: rows } });
@@ -390,11 +392,13 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
   function statusData() {
     const s = getSettings();
     const n = (sql) => db.get(sql).n;
+    const aside = asideIds(db); // what he set aside is in no number, as on Home
+    const inState = (state) => db.all('SELECT id FROM content_items WHERE state = ?', state).filter((r) => !aside.has(r.id)).length;
     return {
       ops: getOps(db),
       counts: {
-        review: n("SELECT COUNT(*) AS n FROM content_items WHERE state = 'review_required'"),
-        approved: n("SELECT COUNT(*) AS n FROM content_items WHERE state = 'approved'"),
+        review: inState('review_required'),
+        approved: inState('approved'),
         scheduled: n("SELECT COUNT(*) AS n FROM posts WHERE state IN ('scheduled', 'scheduled_remote', 'pending')"),
       },
       next: db.get("SELECT p.platform, p.scheduled_at, c.title FROM posts p JOIN content_items c ON c.id = p.content_id WHERE p.state IN ('scheduled', 'scheduled_remote', 'pending') AND p.scheduled_at IS NOT NULL ORDER BY p.scheduled_at LIMIT 1"),

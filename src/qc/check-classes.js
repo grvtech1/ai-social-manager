@@ -57,7 +57,7 @@ export const CHECK_CLASSES = Object.freeze({
   'video.format': hard('The file is not the 1080 x 1920 H.264 video with AAC sound that the platforms are sent.'),
   'video.faststart': hard('Instagram refuses an MP4 whose index sits at the end of the file.'),
   'video.size': hard('Instagram refuses a file over 300 MB.'),
-  'video.duration': hard('Outside 3 seconds to 3 minutes the platforms refuse the video.'),
+  'video.duration': hard('A platform you chose refuses a video of this length.'),
   'video.stream_durations': hard('Sound and picture must end together, or the last frame freezes on the platforms.'),
   'audio.intelligible': hard('The sound is almost silent: the narration is missing or broken.'),
   'instagram.safe': hard(PLATFORM),

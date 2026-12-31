@@ -323,17 +323,39 @@ export function captionMatchCheck(timings) {
   return check(...CAPTION_MATCH, 'Narration and captions agree', 'pass', 'Captions are generated from the exact narration text and timed against each scene\'s measured audio.');
 }
 
+// What each platform takes, checked 31 Dec 2026:
+// YouTube Shorts, up to 3 minutes: https://support.google.com/youtube/answer/15424877
+// Instagram Reels (publishing API), 3 s to 15 min: https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media
+// Facebook Reels (publishing API), 3 to 90 s: https://developers.facebook.com/documentation/video-api/guides/reels-publishing
+const LENGTH_LIMITS = Object.freeze({
+  youtube: { name: 'YouTube Shorts', most: 180, mostWords: '3 min' },
+  instagram: { name: 'Instagram Reels', most: 900, mostWords: '15 min' },
+  facebook: { name: 'Facebook Reels', most: 90, mostWords: '90 s' },
+});
+const LEAST_SECONDS = 3;
+const OWN_AT_LEAST = 3;
+
 /**
- * The video's length: a fail only outside what the platforms take (Instagram needs 3 s, YouTube Shorts end at
- * 3 minutes); outside his own target a warning that says it is his choice, with the platforms' real limits
- * beside it (17 Oct: a self-set 60 s had cut story lines that no platform asked to cut).
+ * The video's length, judged by the real limits of the platforms he chose: a fail names the platform that would not
+ * take it. Facebook's 90 s is facebookVersionCheck's job (a shorter Facebook version), so it never fails here. Beside
+ * that, a small note when it is shorter or longer than his last posted videos (own: their seconds).
  */
-export function durationCheck(dur, p) {
-  if (dur < 3 || dur > 180) return check('video.duration', 'Video', 'Duration', 'fail', `${dur.toFixed(1)}s is outside 3–180s (Instagram API minimum 3s; YouTube Shorts up to 3 minutes).`, 'Adjust the script length.');
-  if (dur < p.durationMinSeconds || dur > p.durationMaxSeconds) {
-    return check('video.duration', 'Video', 'Duration', 'warn', `${dur.toFixed(1)}s is outside your ${p.durationMinSeconds}–${p.durationMaxSeconds} s target (your choice in Setup, not a platform limit). The platforms take: Facebook Reels 90 s (a Facebook version is made when longer), YouTube Shorts 3 min, Instagram 3 s to 15 min.`, 'Fine if the story needs it; otherwise trim or expand, or change the target in Setup.');
+export function durationCheck(dur, { platforms = [], own = [] } = {}) {
+  const chosen = (platforms.length ? platforms : ['youtube', 'instagram']).filter((id) => LENGTH_LIMITS[id]);
+  const names = (ids) => ids.map((id) => LENGTH_LIMITS[id].name).join(', ');
+  const make = (status, detail, fix = null) => check('video.duration', 'Video', 'Duration', status, detail, fix);
+  if (dur < LEAST_SECONDS) return make('fail', `${dur.toFixed(1)}s is too short: ${names(chosen)} need at least ${LEAST_SECONDS} s.`, 'Make the script longer.');
+  const over = chosen.filter((id) => id !== 'facebook' && dur > LENGTH_LIMITS[id].most);
+  if (over.length) {
+    return make('fail', `${dur.toFixed(1)}s is too long for ${over.map((id) => `${LENGTH_LIMITS[id].name} (${LENGTH_LIMITS[id].mostWords} at most)`).join(' and ')}.`, 'Make the script shorter, or take that platform off in Setup.');
   }
-  return check('video.duration', 'Video', 'Duration', 'pass', `${dur.toFixed(1)}s (target ${p.durationMinSeconds}–${p.durationMaxSeconds}s).`);
+  if (own.length >= OWN_AT_LEAST) {
+    const low = Math.round(Math.min(...own));
+    const high = Math.round(Math.max(...own));
+    const side = Math.round(dur) < low ? 'shorter' : Math.round(dur) > high ? 'longer' : null;
+    if (side) return make('warn', `${dur.toFixed(1)}s is ${side} than your last posted videos (${low}–${high} s). This is only a note.`, 'Nothing to fix if the story needs it.');
+  }
+  return make('pass', `${dur.toFixed(1)}s.`);
 }
 
 /**
@@ -399,7 +421,7 @@ const AI_EDIT_RESUME = Object.freeze({
   routing: 'To cut it line by line, open Studio → AI Edit: Transcribe, Choose the best takes, Join. Recordings go through AI Edit by themselves only while that switch, the cloud and the lines engine are on (Setup).',
 });
 
-export async function renderChecks(render, { settings, pkg = null }) {
+export async function renderChecks(render, { settings, pkg = null, ownLengths = [] }) {
   const out = [];
   if (!render || !render.video_path || !fs.existsSync(render.video_path)) {
     return [check('video.present', 'Video', 'Rendered video exists', 'fail', 'No rendered video file.', 'Render the video.')];
@@ -428,7 +450,7 @@ export async function renderChecks(render, { settings, pkg = null }) {
 
   const dur = Number(probe.format?.duration ?? render.duration_s);
   const p = settings.production;
-  out.push(durationCheck(dur, p));
+  out.push(durationCheck(dur, { platforms: settings.publishing.platforms, own: ownLengths }));
 
   // AI Edit ran or was skipped: always check before approving so he knows if this video
   // bypassed the edit pipeline (Kaggle quota, cloud off, or a step that failed).

@@ -24,6 +24,7 @@ import { VEO_SETTINGS, veoPrompt } from '../content/veo-prompt.js';
 import { AI_PROMPT_MAX, motionSchema, pageBrollSchema } from '../content/package-schema.js';
 import { enqueue } from '../jobs/queue.js';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
+import { lookedAt } from '../qc/looked.js';
 
 // A file as a page gets it: its address in the app, never its place on this PC (the phone reads these answers too).
 const withUrl = (a) => {
@@ -32,7 +33,7 @@ const withUrl = (a) => {
   return { ...rest, url: mediaUrl(paths.data, file) };
 };
 // A captured page as the Studio needs it: no path on this PC, no word map (its own route sends that).
-const pageAsset = (a) => (a ? { id: a.id, kind: a.kind, original_name: a.original_name, url: mediaUrl(paths.data, a.path), privacy_checked: a.privacy_checked, content_id: a.content_id, created_at: a.created_at } : null);
+const pageAsset = (db, a) => (a ? { id: a.id, kind: a.kind, original_name: a.original_name, url: mediaUrl(paths.data, a.path), privacy_checked: lookedAt(db, a) ? 1 : 0, content_id: a.content_id, created_at: a.created_at } : null);
 // Content ids made by this app (one is used in a folder name below).
 const CONTENT_ID = /^[a-z]+_[A-Za-z0-9_-]+$/;
 // What the Studio shows about a captured page (the word map itself is fetched separately).
@@ -105,7 +106,7 @@ export function registerPresenter(router, ctx) {
         id: s.id, role: s.role, narration: s.narration, visualType: s.visual.type,
         onScreen: s.visual.headline ?? s.visual.heading ?? s.visual.value ?? s.visual.label ?? '',
         clip: s.visual.type === 'media' ? 'media' : s.broll?.kind ?? 'visual',
-        clipAsset: (s.broll?.kind === 'page' ? pageAsset : withUrl)(s.broll?.assetId ? db.get('SELECT * FROM assets WHERE id = ?', s.broll.assetId) : null),
+        clipAsset: (s.broll?.kind === 'page' ? (a) => pageAsset(db, a) : withUrl)(s.broll?.assetId ? db.get('SELECT * FROM assets WHERE id = ?', s.broll.assetId) : null),
         ...(s.broll?.kind === 'page' ? { page: s.broll.page } : {}),
         ...(s.broll?.kind === 'motion' ? { motion: s.broll.motion } : {}),
         layout: s.layout ?? null,
@@ -148,7 +149,7 @@ export function registerPresenter(router, ctx) {
     const top = b.top ? String(b.top).trim().slice(0, 200) : null;
     const asset = await capturePageAsset({ db, url, contentId: id, publisher: source?.publisher ?? null, top, ...(b.tall === true ? PAGE_TALL : {}), log: (m) => log.info(m) });
     const meta = parseJson(asset.meta_json, {});
-    ok(res, { asset: pageAsset(asset), page: pageSummary(meta) }, 201);
+    ok(res, { asset: pageAsset(db, asset), page: pageSummary(meta) }, 201);
   });
 
   // A captured page's words and boxes (to choose lines on it by clicking).
@@ -157,7 +158,7 @@ export function registerPresenter(router, ctx) {
     if (!a || a.kind !== 'page_still') throw notFound('Captured page');
     const meta = parseJson(a.meta_json, {});
     // Form fields and buttons: to choose where a re-creation types and what it presses.
-    ok(res, { asset: pageAsset(a), page: pageSummary(meta), words: meta.words ?? [], blocks: meta.blocks ?? [], css: meta.css, scale: meta.scale, fields: meta.fields ?? [], buttons: meta.buttons ?? [], blurred: { pii: meta.pii ?? [], images: meta.images ?? [], fields: (meta.fields ?? []).filter((f) => f[5]) } });
+    ok(res, { asset: pageAsset(db, a), page: pageSummary(meta), words: meta.words ?? [], blocks: meta.blocks ?? [], css: meta.css, scale: meta.scale, fields: meta.fields ?? [], buttons: meta.buttons ?? [], blurred: { pii: meta.pii ?? [], images: meta.images ?? [], fields: (meta.fields ?? []).filter((f) => f[5]) } });
   });
 
   // Use a captured page as the scene's clip, with the lines it highlights.
