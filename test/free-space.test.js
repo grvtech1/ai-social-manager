@@ -123,6 +123,14 @@ test('a film made after what went out is unposted work and stays; an older take 
   assert.deepEqual([exists(p.render.video), exists(older.video), exists(newer.video)], [false, false, true]);
 });
 
+test('"not yet" counts everything that may go once the hold ends, an older take too, and never unposted work', () => {
+  const db = freshDb();
+  const p = posted(db, { days: 2 });
+  addRender(db, p.id, p.version, { days: 60 });
+  addRender(db, p.id, addVersion(db, p.id, 2), { days: 0 });
+  assert.deepEqual(listFilms(db).later, { count: 1, bytes: FILM.length * 2 });
+});
+
 test('a folder two videos use: both must qualify, or the film stays and is not offered', () => {
   const db = freshDb();
   const p = posted(db);

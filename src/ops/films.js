@@ -94,10 +94,10 @@ function collect(db, now) {
     const [owner] = owners.filter(lastPost).sort((a, b) => lastPost(b).localeCompare(lastPost(a)));
     const files = owner ? filmsIn(dir, renders, assets) : [];
     if (!files.length) continue;
-    const free = !owners.some(held)
-      && renders.every((r) => (used.has(r.id) || r.created_at <= newest.get(r.content_id)) && !waiting.has(r.id) && !copying.has(r.id));
+    const old = renders.every((r) => used.has(r.id) || r.created_at <= newest.get(r.content_id)); // what went out, or came before it
+    const free = old && !owners.some(held) && renders.every((r) => !waiting.has(r.id) && !copying.has(r.id));
     if (free) rows.set(owner, [...(rows.get(owner) ?? []), ...files]);
-    else if (renders.some((r) => used.has(r.id))) later.set(owner, (later.get(owner) ?? 0) + files.reduce((n, f) => n + f.bytes, 0));
+    else if (old || renders.some((r) => used.has(r.id))) later.set(owner, (later.get(owner) ?? 0) + sum(files));
   }
   return { rows, later, posts, lastPost };
 }
