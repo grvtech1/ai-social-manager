@@ -2,10 +2,11 @@
 // no log, and no refusal repeats them.
 //   GET    /api/content/:id/notes                 -> { versionId, renderId, notes }   (the video on Check now)
 //   GET    /api/content/:id/notes/brief           -> { open, text }         (the brief for the maker)
-//   POST   /api/content/:id/notes                 { versionId, renderId, second, text, key }   (renderId: the file he watches)
+//   POST   /api/content/:id/notes                 { versionId, renderId, second, text, key, sent? }   (renderId: the file he watches;
+//                                                 sent: the words of earlier tries of this Save whose answer was lost)
 //   PUT    /api/content/:id/notes/:noteId         { text }
 //   DELETE /api/content/:id/notes/:noteId
-//   POST   /api/content/:id/notes/:noteId/answer  { answer: 'fixed' | 'still', versionId, renderId, second (for still) }
+//   POST   /api/content/:id/notes/:noteId/answer  { answer: 'fixed' | 'still' | 'undo', versionId, renderId, second (for still) }
 // Every write answers with the list as GET does.
 import { z } from 'zod';
 import { paths } from '../config.js';
@@ -16,13 +17,13 @@ import { addNote, answerNote, changeNote, openNotes, removeNote, videoOnCheck } 
 import { ok, readJson } from './http.js';
 
 const MAX_BODY = 20_000;
-const tidy = (s) => s.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g, '').trim();
+const tidy = (s) => s.replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g, '').trim();
 const Words = z.string().max(4000).transform(tidy).pipe(z.string().min(1).max(500));
 const Second = z.number().finite().min(0);
 const Id = z.string().regex(/^[\w-]{1,80}$/);
-const Add = z.object({ versionId: Id, renderId: Id, second: Second, text: Words, key: z.string().regex(/^[\w-]{8,64}$/) }).strict();
+const Add = z.object({ versionId: Id, renderId: Id, second: Second, text: Words, key: z.string().regex(/^[\w-]{8,64}$/), sent: z.array(Words).max(5).optional() }).strict();
 const Change = z.object({ text: Words }).strict();
-const Answer = z.object({ answer: z.enum(['fixed', 'still']), versionId: Id, renderId: Id, second: Second.optional() }).strict()
+const Answer = z.object({ answer: z.enum(['fixed', 'still', 'undo']), versionId: Id, renderId: Id, second: Second.optional() }).strict()
   .refine((a) => a.answer !== 'still' || a.second !== undefined, { path: ['second'] });
 const SAY = Object.freeze({ text: 'Write 1 to 500 characters.', second: 'That second is not inside the video.' });
 

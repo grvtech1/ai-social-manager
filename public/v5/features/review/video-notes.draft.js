@@ -20,7 +20,7 @@ export function noteDrafts(contentId, storage) {
     drafts.clear(contentId, field);
   };
   return Object.freeze({
-    /** { key, versionId, renderId, second, text } of the note he has started, or null. */
+    /** { key, versionId, renderId, second, text, sent? } of the note he has started, or null. sent = the words of the saves that failed. */
     readNew() {
       const kept = memory.get(NEW) ?? parse(drafts.read(contentId, NEW, '')?.text);
       return isNew(kept) ? kept : null;

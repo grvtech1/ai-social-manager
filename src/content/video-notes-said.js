@@ -9,6 +9,7 @@ const SENTENCE_END = /[.?!।…]["'”’)\]]*$/;
 const PAUSE_S = 0.7; // captions often have no full stop: a pause this long ends what was said
 const NEAR_S = 0.05;
 const LEAD_S = 1; // a note this long before the first word is not about that word
+const TAIL_S = 2; // and this long after a sentence it is not about that sentence
 const MAX_WORDS = 40;
 const UNKNOWN = Object.freeze({ said: null, how: null });
 
@@ -30,11 +31,11 @@ function sentencesOf(words, edges) {
   return cuts.map((cut, i) => words.slice(cuts[i - 1] ?? 0, cut));
 }
 
-/** The sentence that plays at `second`, or the one just said; a very long one is cut to the words around the second. */
+/** The sentence that plays at `second`, or the one just said (null long after it); a very long one is cut to the words around the second. */
 function fromWords(words, second, edges) {
-  if (!words.length) return null;
   const sentences = sentencesOf(words, edges);
   const sentence = sentences.findLast((s) => s[0].start <= second + NEAR_S) ?? sentences[0];
+  if (second > sentence.at(-1).end + TAIL_S) return null;
   const at = Math.max(0, sentence.findLastIndex((w) => w.start <= second + NEAR_S));
   const from = Math.max(0, Math.min(at - MAX_WORDS / 2, sentence.length - MAX_WORDS));
   const part = sentence.slice(from, from + MAX_WORDS).map((w) => w.text).join(' ');
@@ -70,8 +71,8 @@ function fromScript(pkg, timings, duration, second) {
  */
 export function sentenceAt({ timed = null, cues = null, pkg = null, timings = null, duration = 0, second }) {
   const words = [timedWords(timed), fileWords(cues)].find((list) => list.length) ?? [];
-  if (words.length && words[0].start > second + LEAD_S) return UNKNOWN; // nothing is said yet: never a sentence from later
+  if (!words.length) return fromScript(pkg, timings, duration, second) ?? UNKNOWN;
+  if (words[0].start > second + LEAD_S) return UNKNOWN; // nothing is said yet: never a sentence from later
   const heard = fromWords(words, second, (timings?.scenes ?? []).slice(1).map((s) => s.start));
-  if (heard) return { said: heard, how: 'captions' };
-  return fromScript(pkg, timings, duration, second) ?? UNKNOWN;
+  return heard ? { said: heard, how: 'captions' } : UNKNOWN;
 }

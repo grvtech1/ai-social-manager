@@ -58,7 +58,7 @@ test('a double press saves one note; a second try with newer words keeps the new
   const a = addNote(db, v.contentId, press);
   const b = addNote(db, v.contentId, press);
   assert.equal(a.id, b.id);
-  const c = addNote(db, v.contentId, { ...press, text: 'better words' });
+  const c = addNote(db, v.contentId, { ...press, text: 'better words', sent: ['first words'] });
   assert.equal(c.id, a.id);
   assert.deepEqual(texts(db, v.contentId), ['better words']);
   assert.equal(rows(db).length, 1);
@@ -154,6 +154,58 @@ test('a retry after a lost answer keeps what he sees now: the newer second, its 
   const next = newVersion(db, v.contentId);
   addNote(db, v.contentId, { ...press, versionId: next.versionId, renderId: next.renderId, second: 3 });
   assert.deepEqual(openNotes(db, v.contentId).map((x) => [x.second, x.versionNo, x.renderId]), [[3, 2, next.renderId]]);
+});
+
+test('a kept draft never writes over a note that says something else by now: his words become a second note', () => {
+  const db = freshDb();
+  const v = finishedVideo(db);
+  const press = { versionId: v.versionId, second: 4, key: 'the-same-press' };
+  // the other tab saved its words of the same draft
+  addNote(db, v.contentId, { ...press, text: 'said in the other tab' });
+  const second = addNote(db, v.contentId, { ...press, text: 'typed here' });
+  assert.deepEqual(texts(db, v.contentId), ['said in the other tab', 'typed here']);
+  assert.equal(addNote(db, v.contentId, { ...press, text: 'typed here, longer', sent: ['typed here'] }).id, second.id, 'and a retry of that one is still that one');
+  assert.deepEqual(texts(db, v.contentId), ['said in the other tab', 'typed here, longer']);
+  // saved, the answer was lost, then he changed the note in the list: an old Save does not bring the first words back over it
+  const lost = addNote(db, v.contentId, { ...press, key: 'another-press', second: 9, text: 'first words' });
+  changeNote(db, v.contentId, lost.id, 'changed in the list');
+  addNote(db, v.contentId, { ...press, key: 'another-press', second: 9, text: 'first words', sent: ['first words'] });
+  assert.deepEqual(texts(db, v.contentId).slice(2), ['changed in the list', 'first words']);
+  // two tries that never came back: whichever of them arrived is the one meant
+  const one = addNote(db, v.contentId, { ...press, key: 'third-press', second: 12, text: 'try one' });
+  assert.equal(addNote(db, v.contentId, { ...press, key: 'third-press', second: 12, text: 'try three', sent: ['try one', 'try two'] }).id, one.id);
+});
+
+test('new words for the title or the caption give the same film again: its notes stay notes of the video on Check', () => {
+  const db = freshDb();
+  const v = finishedVideo(db);
+  const late = add(db, v, 14, 'on the film');
+  const words = newVersion(db, v.contentId, { sha: v.sha });
+  add(db, v, 3, 'typed on it now', { versionId: words.versionId, renderId: words.renderId });
+  assert.deepEqual(openNotes(db, v.contentId).map((x) => [x.second, x.versionId, x.versionNo, x.renderId]), [[3, words.versionId, 2, words.renderId], [14, words.versionId, 2, words.renderId]]);
+  assert.throws(() => answerNote(db, v.contentId, late.id, { answer: 'fixed', versionId: words.versionId, renderId: words.renderId }), refused('conflict', 409));
+  const next = newVersion(db, v.contentId);
+  assert.deepEqual(openNotes(db, v.contentId).map((x) => [x.second, x.versionNo]), [[3, 2], [14, 1]], 'another film: both are of an earlier one');
+  answerNote(db, v.contentId, late.id, { answer: 'fixed', versionId: next.versionId });
+  assert.deepEqual(texts(db, v.contentId), ['typed on it now']);
+});
+
+test('"Fixed" can be taken back; a note that was carried over or never answered stays as it is', () => {
+  const db = freshDb();
+  const v = finishedVideo(db);
+  const done = add(db, v, 3, 'fix the colour');
+  const left = add(db, v, 12, 'say it slower');
+  const next = newVersion(db, v.contentId);
+  const on = { versionId: next.versionId, renderId: next.renderId };
+  answerNote(db, v.contentId, done.id, { answer: 'fixed', ...on });
+  assert.deepEqual(texts(db, v.contentId), ['say it slower']);
+  answerNote(db, v.contentId, done.id, { answer: 'undo', ...on });
+  answerNote(db, v.contentId, done.id, { answer: 'undo', ...on }); // double press
+  assert.deepEqual(openNotes(db, v.contentId).map((x) => [x.id, x.second, x.versionNo]), [[done.id, 3, 1], [left.id, 12, 1]], 'open again, as it was');
+  assert.equal('answeredOn' in JSON.parse(rows(db).find((r) => r.id === done.id).detail_json), false);
+  answerNote(db, v.contentId, left.id, { answer: 'still', second: 8, ...on });
+  assert.throws(() => answerNote(db, v.contentId, left.id, { answer: 'undo', ...on }), refused('conflict', 409), 'it lives on in the note it was carried to');
+  assert.equal(openNotes(db, v.contentId).length, 2);
 });
 
 test('a retry of a note that was answered meanwhile is a new note, not thrown away', () => {

@@ -30,6 +30,16 @@ test('a second in a pause gives the sentence just said; before the first word it
   assert.equal(sentenceAt({ timed: TIMED, second: 5.9 }).said, 'Done');
 });
 
+test('long after the last word nothing is said: not the sentence of long ago, and never one from the script', () => {
+  const none = { said: null, how: null };
+  assert.equal(sentenceAt({ timed: TIMED, second: 7.9 }).said, 'Done', 'just after it, it is still about that sentence');
+  assert.deepEqual(sentenceAt({ timed: TIMED, second: 8.2 }), none);
+  assert.deepEqual(sentenceAt({ cues: CUES, second: 20, pkg: PKG, timings: { scenes: [{ sceneId: 's1', start: 0, end: 8 }, { sceneId: 's2', start: 8, end: 24 }] }, duration: 24 }), none);
+  const later = [...TIMED, { start: 20, end: 22, words: [word('Again.', 20.2)] }];
+  assert.deepEqual(sentenceAt({ timed: later, second: 14 }), none, 'a long silence in the middle too');
+  assert.equal(sentenceAt({ timed: later, second: 20.3 }).said, 'Again.');
+});
+
 test('a caption file: the words of a line share its time; tags are not read as words', () => {
   assert.deepEqual(sentenceAt({ cues: CUES, second: 3 }), { said: 'Press the blue button.', how: 'captions' });
   assert.equal(sentenceAt({ cues: CUES, second: 5.5 }).said, 'Then wait');

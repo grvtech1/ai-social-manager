@@ -68,6 +68,8 @@ async function importCut(db, file, { contentId = null, title = 'Made-up settings
   return done;
 }
 
+const OK_LINE = '3 notes are open. You can still approve, but a repaired video will need your OK again.';
+
 test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still there', { skip, timeout: 900_000 }, async (t) => {
   const kit = await startKit(t, {
     prepare: async (db) => ({ made: await importCut(db, await outsideCut('one', ['#CFE3D2', '#EAE1CD', '#FFEFB8'])) }),
@@ -128,6 +130,12 @@ test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still ther
   assert.equal(await page.evalJs("document.querySelector('[data-vn-box]').hidden"), true, 'no empty paper');
   assert.equal(await page.evalJs("document.querySelector('[data-notes-ok]').hidden"), true);
   await picture('1-empty', [HIS, TALL, PHONE]);
+  // on the phone the video keeps its size and its own full-screen button; the button stands beside it
+  await size(PHONE);
+  const [film, button] = await page.evalJs("['.review-video', '[data-vn-new]'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, tall: r.height }; })");
+  assert.ok(Math.abs(film.tall - Math.min(0.45 * PHONE[1], 480)) < 1, `the video keeps its height (${film.tall})`);
+  assert.ok(button.left >= film.right && button.right <= PHONE[0] && button.top >= film.top && button.bottom <= film.bottom, `beside it: ${JSON.stringify([film, button])}`);
+  await size(HIS);
 
   // ---- 1. he watches, presses Add a note: the video stops and the note keeps that second ----
   await seek(22);
@@ -187,7 +195,7 @@ test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still ther
   await addAt(3.2, NOTE.early);
   await addAt(12, NOTE.mid);
   assert.deepEqual(await rows(), [`0:03 ${NOTE.early}`, `0:12 ${NOTE.mid}`, `0:23 ${NOTE.late}`]);
-  assert.equal(await textOf(page, '[data-notes-ok]'), '3 notes are open. You can still approve.');
+  assert.equal(await textOf(page, '[data-notes-ok]'), OK_LINE);
   await picture('6-ok-line', [HIS, TALL, PHONE], '[data-notes-ok]');
   await seek(0);
   await video('(v.muted = true, true)');
@@ -311,6 +319,22 @@ test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still ther
   assert.ok(open().some((n) => n.text === `${NOTE.early} and grey at the top`));
   await picture('4-new-version', [HIS, TALL, PHONE], '[data-vn-older] li:last-child');
 
+  // he has not played it yet: 0:00 is no second he has chosen
+  assert.equal(await video('v.currentTime'), 0);
+  await click(page, '[data-vn-older] li:nth-child(2) [data-vn-still]');
+  await page.wait("/Play to the place first/.test(document.querySelector('[data-vn-say]')?.innerText ?? '')");
+  assert.equal(await count(page, '[data-vn-older] li'), 4);
+  // "Fixed" by mistake: Undo brings the note back, and goes with its words
+  await click(page, '[data-vn-older] li:nth-child(2) [data-vn-fixed]');
+  await page.wait("document.querySelectorAll('[data-vn-older] li').length === 3 && !document.querySelector('[data-vn-undo]').hidden");
+  await picture('4c-undo', [HIS, PHONE], '[data-vn-undo]');
+  await sleep(600); // past the time of a double tap (core/press-guard.js)
+  await click(page, '[data-vn-undo]');
+  await page.wait("document.querySelectorAll('[data-vn-older] li').length === 4 && document.querySelector('[data-vn-undo]').hidden");
+  assert.equal(await said(), 'The note is open again.');
+  assert.equal(open().length, 4);
+  await sleep(600);
+
   await click(page, '[data-vn-older] li:nth-child(1) [data-vn-fixed]');
   await page.wait("document.querySelectorAll('[data-vn-older] li').length === 3");
   await page.evalJs("document.querySelector('[data-vn-older] li:nth-child(1) [data-vn-fixed]').click()"); // the second tap of a double tap
@@ -323,8 +347,31 @@ test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still ther
   assert.equal(await said(), 'Kept on this video at 0:14.');
   assert.deepEqual(await rows(), [`0:14 ${NOTE.mid}`]);
   assert.equal(await count(page, '[data-vn-older] li'), 2);
-  assert.equal(await textOf(page, '[data-notes-ok]'), '3 notes are open. You can still approve.');
+  assert.equal(await textOf(page, '[data-notes-ok]'), OK_LINE);
   assert.deepEqual(open().map((n) => [n.text, n.second, n.version]).sort(), [[NOTE.late, 23.4, made.versionId], [NOTE.end, 28, made.versionId], [NOTE.mid, 14.5, next.versionId]].sort());
   assert.equal(notes().length, 5, 'answered notes are kept');
   await picture('4b-after-answers', [HIS, TALL, PHONE], '[data-vn-older] li:last-child');
+
+  // ---- once it is posted, no video plays on this page: his notes stay to be read, changed, answered and copied ----
+  const third = openDatabase(paths.db);
+  try {
+    third.run("INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, published_at, created_at, updated_at) VALUES ('pst_made_up', ?, 'youtube', ?, 'apr_made_up', 'published', 'publish_approved', ?, ?, ?)", id, next.versionId, nowIso(), nowIso(), nowIso());
+    third.run("UPDATE content_items SET state = 'published' WHERE id = ?", id);
+  } finally { third.close(); }
+  await page.go(`#/review/${id}`, "document.querySelectorAll('[data-vn-list] li').length === 1 && document.querySelectorAll('[data-vn-older] li').length === 2 && !document.querySelector('.review-video')");
+  assert.equal(await count(page, '[data-vn-new], [data-vn-still], [data-vn-box] [data-seek]'), 0, 'nothing that needs a video');
+  assert.match(await textOf(page, '[data-vn-list] li'), new RegExp(`0:14\\s*${NOTE.mid}`));
+  await picture('8-posted', [HIS, TALL, PHONE], '[data-vn-copy]');
+  await click(page, '[data-vn-list] li [data-vn-change]');
+  await type(page, ' please');
+  await enter();
+  await page.wait("!document.querySelector('[data-vn-text]')");
+  assert.ok(open().some((n) => n.text === `${NOTE.mid} please`));
+  await page.evalJs("navigator.clipboard.writeText = async (s) => { window.__copied = s; }");
+  await click(page, '[data-vn-copy]');
+  await page.wait("!!document.querySelector('.vn-brief')");
+  assert.match(await page.evalJs('window.__copied'), /This video is already posted\. The repaired one is a new video: import it without a contentId\.$/);
+  await click(page, '[data-vn-older] li:nth-child(1) [data-vn-fixed]');
+  await page.wait("document.querySelectorAll('[data-vn-older] li').length === 1");
+  assert.equal(open().length, 2);
 });
