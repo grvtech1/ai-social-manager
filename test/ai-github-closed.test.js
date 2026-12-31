@@ -208,6 +208,18 @@ test('a picture post is written by the AI picked for it when that AI has its key
   assert.equal(asked, 1);
 });
 
+test('a setup with only a public-work AI counts as set up: the writing of a picture post is public work', async () => {
+  const db = freshDb();
+  const settings = stored(db, { fallbackChain: ['groq'] }); // a public-work AI is used only when picked
+  let asked = null;
+  const callAi = async ({ privacyClass }) => { asked = privacyClass; throw new Error('STOP-AFTER-THE-CHOICE'); };
+  const post = { id: 'img_000002', kind: 'daily', instructions: null, theme: 'A tip', title: 'A tip', template: null, evidence_ids_json: '[]' };
+  await assert.rejects(writeImagePostSpec({ db, secrets: fakeSecrets(['groq_api_key']), settings, post, callAi }), (err) => err.message === 'STOP-AFTER-THE-CHOICE');
+  assert.equal(asked, 'public');
+  // with the owner's own request the call is private: nothing is sent, and it says why (no template replaces the post)
+  await assert.rejects(writeImagePostSpec({ db, secrets: fakeSecrets(['groq_api_key']), settings, post, instructions: 'Shorter, please' }), /only gets public work/);
+});
+
 // ---------- the screens ----------
 
 test('the screens know the same closed AI as the server', async () => {

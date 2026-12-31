@@ -351,7 +351,7 @@ export async function writeImagePostSpec({ db, secrets, settings, post, callAi =
   const sources = sourcesFor(db, post);
   if (post.kind === 'news' && !sources.length) throw conflict('The evidence for this news topic is gone', 'Make a new post.');
   const aiSettings = postAiSettings(settings);
-  const ready = aiReady ?? aiConfigured(aiSettings, secrets, { task: 'imagepost' }); // the AI picked for posts counts, as in the call
+  const ready = aiReady ?? aiConfigured(aiSettings, secrets, { task: 'imagepost', privacyClass: 'public' }); // as the call below: the AI picked for posts and public-work AI count
   if (!ready) {
     if (guide) throw new MissingRequirementError('No AI is set up to write this guide: add your free Gemini key', 'Setup → Secrets: add your free Gemini API key (gemini_api_key).');
     if (post.kind !== 'news') throw new MissingRequirementError('No AI is set up to write this post: add your free Gemini key', 'Setup → Secrets: add your free Gemini API key (gemini_api_key).');

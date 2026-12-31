@@ -1,10 +1,11 @@
 // A number on a news slide must be in the source of that slide: "5%" is not "17.5%", "₹1,500" is not "₹15,000". Values are compared, not digits
 // ("5 lakh" is "500,000"), with the same helper as the numbers of a video (src/qc/post-facts.js). Pure: the evidence rows are given.
 // The same digits with another sign, order or unit are in slide-changes.js; dates, years and numbers written as words in slide-dates.js.
-import { figuresIn, isYear, numbersIn, sameFigure, small } from '../research/figures.js';
+import { figuresIn, HI_SIZE, isYear, numbersIn, sameFigure, small } from '../research/figures.js';
 import { sourceText, textState } from '../research/source-words.js';
 import { changeOf, inPoints, readAs, saidAs, saidInPoints, saysDown } from './slide-changes.js';
 import { datesMissing, monthsMissing, wordsMissing, yearsMissing } from './slide-dates.js';
+import { HI_LETTERS } from './slide-hindi.js';
 import { slideText } from './spec.js';
 
 const NO_FACTS = new Set(['prompt', 'cta']); // a text to copy and a question: "under 100 words" is no news
@@ -32,13 +33,17 @@ function sized(text, f) {
   return { ...f, value: f.value * times, size: f.size * times, unit: percentage ? '%' : f.unit || (percent ? '%' : dollar ? '$' : rupee ? '₹' : '') };
 }
 
-// "₹15-20 lakh", "$8 to 10 billion", "10-20%": both ends have the sign and the size. With spaces it is a range or two things ("iPhone 17 — ₹82,900",
-// "₹399 - 5 crore users"), so such a text is read both ways.
-const RANGE = new RegExp(`(?<![\\w.,-])([₹$€£]?)(\\d[\\d,.]*)( ?[-–—] ?| to | se )([₹$€£]?)(\\d[\\d,.]*)( ?(?:%|percent\\b|(?:[kmb]|bn|mn)\\b|${ONE_SIZE}(?: ${ONE_SIZE})*))?`, 'gi');
+// "₹15-20 lakh", "$8 to 10 billion", "10-20%", "₹6 से 9 लाख": both ends have the sign and the size. With spaces it is a range or two things ("iPhone 17 — ₹82,900",
+// "₹399 - 5 crore users"), so such a text is read both ways. "and" joins two ends only after "between", "और" only before "के बीच".
+const JOINERS = [' ?[-–—] ?', ' to ', ' se (?:lekar )?', ' से (?:लेकर )?', ' and (?<=between [₹$€£]?\\d[\\d,.]* and )',
+  ' (?:और|aur) (?=[^.!?\u0964\\n]{0,40}(?:के बीच|ke (?:beech|bich)))']; // hinglish-ok: joining words read in slides and pages
+const HI_END_SIZE = `(?:${HI_SIZE}|ट्रिलियन)(?![${HI_LETTERS}])`;
+const END_SIZE = `%|per ?cent(?![a-z])|pratishat(?![a-z])|(?:[kmb]|bn|mn)(?![a-z])|${ONE_SIZE}(?: ${ONE_SIZE})*|${HI_END_SIZE}(?: ${HI_END_SIZE})*`; // hinglish-ok: unit words read in posts
+const RANGE = new RegExp(`(?<![\\w.,-])([₹$€£]?)(\\d[\\d,.]*)(${JOINERS.join('|')})([₹$€£]?)(\\d[\\d,.]*)( ?(?:${END_SIZE}))?`, 'gi');
 const plainNumber = (digits) => Number(digits.replace(/,/g, ''));
 const bothEnds = (text, spaced) => text.replace(RANGE, (all, sign, from, dash, sign2, to, size = '') => {
   if (dash.length > 1 && !spaced) return all;
-  if (!(size || (/[-–—]/.test(dash) && (sign || sign2))) || (/^ ?[%p]/i.test(size) && (sign || sign2))) return all; // "₹999-50% off" is no range
+  if (!(size || (/[-–—]/.test(dash) && (sign || sign2))) || (/^ ?[%pपफ]/i.test(size) && (sign || sign2))) return all; // "₹999-50% off" is no range
   return `${sign || sign2}${from}${plainNumber(from) <= plainNumber(to) ? size : ''} - ${sign2 || sign}${to}${size}`; // "₹50,000-1 lakh" is no 50,000 lakh
 });
 /** The text as the figures are read from it: "Rs. 500" and "INR 500" are ₹500, "USD 40" is $40, and a size word of the next line belongs to no figure of this one. */
