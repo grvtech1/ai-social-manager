@@ -134,6 +134,7 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor, clock = 
         noteProblem(err, 'the time limit could not be noted on the job', { id: job.id });
       }
       controller.abort(cancellation);
+      letSleep?.(); // a handler that never ends must not keep the laptop up for good
     }, ms);
     const letSleep = keepAwake?.(job.type); // a post being sent or a video being made: the laptop stays up until it ends (core/keep-awake.js)
     try {

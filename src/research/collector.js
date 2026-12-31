@@ -341,6 +341,9 @@ export function markStaleResearchRuns(db, { now = new Date() } = {}) {
   return Number(result.changes ?? 0);
 }
 
+// This many addresses in a row that do not answer, with none before them: there is no connection. Each may take its whole time limit.
+const NO_CONNECTION_AFTER = 5;
+
 export async function runResearch({ db, secrets = null, settings, log = () => {}, now = new Date(), call = null }) {
   const runId = newId('run');
   db.run("INSERT INTO research_runs (id, started_at, status) VALUES (?, ?, 'running')", runId, nowIso());
@@ -350,11 +353,13 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
     const fresh = [];
     const sources = listSources(db).filter((s) => s.enabled);
     stats.sources = sources.length;
+    let answered = false; // did any address answer at all, if only with an error page
 
     for (const source of sources) {
       let items;
       try {
         const res = await safeFetch(source.url, { accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml' });
+        answered = true;
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         items = parseFeed(res.text);
         db.run('UPDATE sources SET last_fetched_at = ?, last_status = ? WHERE id = ?', nowIso(), `ok (${items.length} items)`, source.id);
@@ -363,6 +368,7 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
         db.run('UPDATE sources SET last_fetched_at = ?, last_status = ? WHERE id = ?', nowIso(), `error: ${err.message}`.slice(0, 200), source.id);
         stats.failedSources.push({ name: source.name, error: err.message });
         log(`source failed: ${source.name}: ${err.message}`, null, 'warn');
+        if (!answered && stats.failedSources.length >= NO_CONNECTION_AFTER) break;
         continue;
       }
       const recent = items
