@@ -18,7 +18,7 @@ export const needsFbVersion = (settings, durationS) => settings.publishing.platf
  * Expand SRT/VTT cues into individual word entries for alignScript.
  * Each cue's text is split into words and its time span is distributed evenly across them.
  */
-function cuesIntoWords(cues) {
+export function cuesIntoWords(cues) {
   return cues.flatMap(({ start, end, text }) => {
     const ws = text.trim().split(/\s+/).filter(Boolean);
     if (!ws.length) return [];
