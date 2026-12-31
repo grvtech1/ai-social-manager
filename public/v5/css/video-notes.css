@@ -48,10 +48,15 @@
   .rv-video .vn-add { align-self: center; }
   :not(.is-docked) > .rv-video:has(.vn-add:not(:empty)) { grid-template-columns: minmax(0, auto) minmax(92px, auto); justify-content: center; }
   :not(.is-docked) > .rv-video:has(.vn-add:not(:empty)) > :not(.review-video, .vn-add) { grid-column: 1 / -1; }
-  :not(.is-docked) > .rv-video .vn-add { max-width: 92px; } /* a longer label ("Finish your note at 0:23") breaks: the video never gives way */
+  :not(.is-docked) > .rv-video .vn-add { max-width: 140px; }
   .is-docked .rv-video:has(.vn-add:not(:empty)) { grid-template-rows: auto auto; align-content: center; }
   .is-docked .rv-video:has(.vn-add:not(:empty)) .review-video { grid-area: 1 / 1 / span 2 / auto; }
   .is-docked .rv-video .vn-add { grid-area: 2 / 2; align-items: flex-start; }
+}
+/* On a phone in the hand the video takes its width first; the button has what is left, and its words break. */
+@media (max-width: 439px) {
+  :not(.is-docked) > .rv-video:has(.vn-add:not(:empty)) { grid-template-columns: fit-content(calc(100% - 76px)) minmax(0, 1fr); column-gap: 6px; }
+  :not(.is-docked) > .rv-video .vn-new { padding: 4px 8px; }
 }
 /* A very narrow phone has no room beside the video: the button takes its height from it. */
 @media (max-width: 350px) {
