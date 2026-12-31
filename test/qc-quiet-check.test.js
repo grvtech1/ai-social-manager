@@ -190,6 +190,10 @@ test('quality numbers fold only when what missed is a habit: never black frames 
   assert.equal(foldsOne(warn('quality.numbers', { metrics: { 'motion.mean': 'warn', 'video.black_frames': 'skipped', 'motion.still_run': 'pass' } })), false, 'a picture nobody measured is not fine');
 });
 
+test('black and frozen picture are looked at before a post, and never fold', () => {
+  for (const id of ['video.black_frames', 'motion.still_run']) assert.deepEqual(foldOf([warn(id)], new Set([id])), { care: [id], small: [] });
+});
+
 test('loudness is always shown: it warns only 2.5 LU or more from -14, five times what the finaliser leaves', () => {
   assert.equal(foldsOne(warn('audio.loudness')), false);
 });

@@ -238,6 +238,11 @@ const row = (id, status, detail, fix = null) => ({ id, group: LABELS[id][0], lab
 const judged = (id, ok, detail, fix) => row(id, ok ? 'pass' : 'warn', detail, ok ? null : fix);
 const skipped = (id, reason) => row(id, 'skipped', `Not checked. ${reason}`);
 
+const stillRow = (m, most) => judged('motion.still_run', m.stillRunS <= most,
+  `The longest frozen stretch is ${one(m.stillRunS)} s${where(m.stillAt)} (wanted: ${most} s or less).`, 'Change the picture sooner: cut, zoom or move something.');
+const blackRow = (m, most) => judged('video.black_frames', m.blackSeconds <= most,
+  m.blackSeconds === 0 ? 'No black frames found.' : `${one(m.blackSeconds)} s of black picture, the first at ${one(m.blackFirstAt)} s (${Math.round(m.blackShare * 100)}% of the video).`, 'Cut the black part out, or cover it with a picture.');
+
 function pictureRows(m, lim) {
   const noLow = lim.motionLow2s === null;
   return [
@@ -246,12 +251,10 @@ function pictureRows(m, lim) {
     judged('motion.low2s', noLow || m.motionLow2s >= lim.motionLow2s,
       `The quietest 2 seconds${where(m.lowAt)}${Number.isFinite(m.lowAt) ? ',' : ''} move ${one(m.motionLow2s)} (${noLow ? 'no limit is set for this kind of video' : `wanted: ${lim.motionLow2s} or more`}).`,
       'Find the quiet stretch and add a cut, a zoom or a moving graphic there.'),
-    judged('motion.still_run', m.stillRunS <= lim.stillRunS,
-      `The longest frozen stretch is ${one(m.stillRunS)} s${where(m.stillAt)} (wanted: ${lim.stillRunS} s or less).`, 'Change the picture sooner: cut, zoom or move something.'),
+    stillRow(m, lim.stillRunS),
     judged('cuts.per_min', m.cutsPerMin >= lim.cutsPerMin,
       `${one(m.cutsPerMin)} changes a minute (wanted: ${lim.cutsPerMin} or more).`, 'Add more cuts or new pictures.'),
-    judged('video.black_frames', m.blackSeconds === 0,
-      m.blackSeconds === 0 ? 'No black frames found.' : `${one(m.blackSeconds)} s of black picture, the first at ${one(m.blackFirstAt)} s (${Math.round(m.blackShare * 100)}% of the video).`, 'Cut the black part out, or cover it with a picture.'),
+    blackRow(m, 0),
   ];
 }
 
@@ -274,7 +277,7 @@ export function metricRows({ video, audio, lane }) {
   return [...picture, sound, hook];
 }
 
-/** 'A' | 'B' | 'C' for a render, or null when its lane is not known (then no row is added). */
+/** 'A' | 'B' | 'C' for a render, or null when its lane is not known (a finished film from outside the app). */
 export function laneOf({ timings = null, recorded = false } = {}) {
   const marked = String(timings?.lane ?? '').toUpperCase();
   if (Object.hasOwn(LANE_LIMITS, marked)) return marked;
@@ -310,9 +313,29 @@ export function qualityRow(input) {
   };
 }
 
-/** The one numbers row for a render of a known lane; [] for an unknown lane. A video that cannot be read gives a skipped row; only a cancelled job throws. */
+/**
+ * A finished film from outside the app has no lane, so how lively it is stays its maker's business. Black or frozen picture
+ * is a fault in any film. The limits come from his 62 posted films, measured on 1 Jan 2027: at most 0.2 s of black, and
+ * a still picture of up to 4.8 s (one film: 7.1 s at its very start).
+ */
+export const FILM_LIMITS = Object.freeze({ blackS: 0.5, stillRunS: 6 });
+const filmsSeen = new Map(); // hash of the file -> its measures: a tick runs the checks again, the film is the same
+
+async function filmRows(render, log) {
+  const key = render?.video_sha256 ?? null;
+  const seen = filmsSeen.get(key) ?? await readSeries(render?.video_path ?? null).then((s) => (s.ok ? { ok: true, measures: measuresOf(s.series) } : s));
+  if (!seen.ok) {
+    if (seen.error) log(`media metrics: ${seen.reason} (${seen.error})`, null, 'warn');
+    return [skipped('video.black_frames', seen.reason)];
+  }
+  if (key) filmsSeen.set(key, seen);
+  if (filmsSeen.size > 20) filmsSeen.delete(filmsSeen.keys().next().value);
+  return [blackRow(seen.measures, FILM_LIMITS.blackS), stillRow(seen.measures, FILM_LIMITS.stillRunS)];
+}
+
+/** The one numbers row for a render of a known lane; for a finished film (no lane) black and frozen picture only. A video that cannot be read gives a skipped row; only a cancelled job throws. */
 export async function mediaMetricChecks({ render, lane, log = () => {} }) {
-  if (!Object.hasOwn(LANE_LIMITS, lane)) return [];
+  if (!Object.hasOwn(LANE_LIMITS, lane)) return filmRows(render, log);
   const file = render?.video_path ?? null;
   const seen = await readSeries(file);
   const audio = await measureAudio(file);

@@ -10,7 +10,7 @@ export const CARE = Object.freeze([
   'privacy.screen_scan', 'privacy.text', 'content.links', 'presenter.review',
   'assets.rights', 'assets.voice', 'disclosure.stock', 'disclosure.ai', 'disclosure.voice_match', 'human.only',
   'instagram.safe', 'instagram.caption_hashtags', 'metadata.limits', 'youtube.chapters', 'facebook.version',
-  'video.present', 'video.format', 'video.faststart', 'video.size', 'video.stream_durations', 'video.black_frames', 'cuts.frames',
+  'video.present', 'video.format', 'video.faststart', 'video.size', 'video.stream_durations', 'video.black_frames', 'motion.still_run', 'cuts.frames',
   'audio.intelligible', 'captions.followed', 'edit.over_words', 'effects.missing', 'look.applied', 'package.valid', 'content.placeholders',
 ]);
 
