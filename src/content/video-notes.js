@@ -163,7 +163,8 @@ export function answerNote(db, contentId, noteId, { answer, versionId, renderId 
     if (detail.state !== 'open') return; // the second press of a double press
     const now = videoOnCheck(db, contentId);
     if (sameFilm(db.get('SELECT id, video_sha256 FROM renders WHERE id = ?', row.render_id), now)) throw conflict('This note is about the video you see now: change it or remove it.');
-    if (versionId !== item.current_version_id || !now || (renderId && renderId !== now.id)) throw new AppError('version_stale', 'A newer video has arrived. Reload to see it.', { status: 409 });
+    // no film of the newest version (new words on a posted video): the note can be closed, only "still there" needs a film to stand on
+    if (versionId !== item.current_version_id || (now ? renderId && renderId !== now.id : answer === 'still')) throw new AppError('version_stale', 'A newer video has arrived. Reload to see it.', { status: 409 });
     if (answer === 'still') {
       const render = videoOf(db, versionId, now.id);
       inside(render, second);

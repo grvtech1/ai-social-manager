@@ -6,7 +6,7 @@
 //                                                 sent: the words of earlier tries of this Save whose answer was lost)
 //   PUT    /api/content/:id/notes/:noteId         { text }
 //   DELETE /api/content/:id/notes/:noteId
-//   POST   /api/content/:id/notes/:noteId/answer  { answer: 'fixed' | 'still' | 'undo', versionId, renderId, second (for still) }
+//   POST   /api/content/:id/notes/:noteId/answer  { answer: 'fixed' | 'still' | 'undo', versionId, renderId (null: no film yet), second (for still) }
 // Every write answers with the list as GET does.
 import { z } from 'zod';
 import { paths } from '../config.js';
@@ -23,8 +23,9 @@ const Second = z.number().finite().min(0);
 const Id = z.string().regex(/^[\w-]{1,80}$/);
 const Add = z.object({ versionId: Id, renderId: Id, second: Second, text: Words, key: z.string().regex(/^[\w-]{8,64}$/), sent: z.array(Words).max(5).optional() }).strict();
 const Change = z.object({ text: Words }).strict();
-const Answer = z.object({ answer: z.enum(['fixed', 'still', 'undo']), versionId: Id, renderId: Id, second: Second.optional() }).strict()
-  .refine((a) => a.answer !== 'still' || a.second !== undefined, { path: ['second'] });
+const Answer = z.object({ answer: z.enum(['fixed', 'still', 'undo']), versionId: Id, renderId: Id.nullable(), second: Second.optional() }).strict()
+  .refine((a) => a.answer !== 'still' || a.second !== undefined, { path: ['second'] })
+  .refine((a) => a.answer !== 'still' || a.renderId !== null, { path: ['renderId'] });
 const SAY = Object.freeze({ text: 'Write 1 to 500 characters.', second: 'That second is not inside the video.' });
 
 /** The checked body, or one fixed sentence: never the validator's own words, which may hold what he typed. */

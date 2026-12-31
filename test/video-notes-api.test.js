@@ -10,7 +10,9 @@ import { createRouter } from '../src/web/http.js';
 import { registerVideoNotes } from '../src/web/api-video-notes.js';
 import { notesBrief } from '../src/content/video-notes-brief.js';
 import { addNote } from '../src/content/video-notes.js';
-import { finishedVideo, newVersion } from './video-notes-helpers.js';
+import { addVersion } from '../src/content/store.js';
+import { POST_STATES } from '../src/publishing/post-states.js';
+import { finishedVideo, newVersion, notePackage } from './video-notes-helpers.js';
 
 const WORDS = 'the sky should be purple';
 
@@ -139,16 +141,70 @@ test('the brief ends with what the maker may do now: an approved video is asked 
   const state = (s) => db.run('UPDATE content_items SET state = ? WHERE id = ?', s, v.contentId);
   const ask = `The owner has approved this video. Ask them before you send a new one: it takes back their OK and cancels a planned post. After their yes, import it with contentId "${v.contentId}".`;
   for (const s of ['approved', 'scheduled']) { state(s); assert.equal(last(), ask, s); }
-  for (const s of ['published', 'uploading']) { state(s); assert.equal(last(), 'This video is already posted. The repaired one is a new video: import it without a contentId.', s); }
+  state('published');
+  assert.equal(last(), 'This video is already on a platform. The repaired one is a new video: import it without a contentId.');
+  state('uploading');
+  assert.equal(last(), 'This video is with a platform just now, and no new version is taken until that is settled. Ask the owner first.');
   state('cancelled');
   assert.equal(last(), 'This video was put away. The repaired one is a new video: import it without a contentId.');
-  // his OK or a waiting post counts, whatever the state says
+  // his OK counts, whatever the state says
   state('failed');
   db.run("INSERT INTO approvals (id, content_id, version_id, content_hash, decision, reviewer, created_at) VALUES ('apr_1', ?, ?, 'h', 'approved', 'owner', '2026-12-31T00:00:00Z')", v.contentId, v.versionId);
   assert.equal(last(), ask);
   db.run("UPDATE approvals SET revoked_at = '2026-12-31T01:00:00Z'");
   state('review_required');
   assert.equal(last(), send);
+});
+
+test('the brief and the app agree for every state a post can have: where it says "import with contentId", a new version is taken', () => {
+  const ends = {};
+  for (const post of POST_STATES) {
+    const db = freshDb();
+    const v = finishedVideo(db);
+    addNote(db, v.contentId, { versionId: v.versionId, second: 3, text: 'x', key: 'press-key-0001' });
+    // one platform is planned under his OK, the other stands as `post` says
+    db.run("INSERT INTO approvals (id, content_id, version_id, content_hash, decision, reviewer, created_at) VALUES ('apr_1', ?, ?, 'h', 'approved', 'owner', '2026-12-31T00:00:00Z')", v.contentId, v.versionId);
+    db.run("UPDATE content_items SET state = 'scheduled', approved_version_id = ? WHERE id = ?", v.versionId, v.contentId);
+    for (const [platform, state] of [['instagram', 'scheduled'], ['youtube', post]]) {
+      db.run("INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, created_at, updated_at) VALUES (?, ?, ?, ?, 'apr_1', ?, 'publish_approved', '2026-12-31T00:00:00Z', '2026-12-31T00:00:00Z')", platform, v.contentId, platform, v.versionId, state);
+    }
+    const end = notesBrief(db, v.contentId).text.split('\n').at(-1);
+    let taken = true;
+    try { addVersion(db, v.contentId, notePackage(db), { createdBy: 'test' }); } catch { taken = false; }
+    if (end.includes('with contentId')) assert.ok(taken, `${post}: ${end}`);
+    if (!taken) assert.match(end, /no new version is taken until that is settled/, post);
+    ends[post] = end.replace(/^This video is |^The owner has /, '').split(/[ ,]/)[0];
+  }
+  assert.deepEqual(ends, {
+    pending: 'approved', scheduled: 'approved', missed: 'approved', failed: 'approved', cancelled: 'approved', held_for_review: 'approved',
+    uploading: 'with', processing_remote: 'with', needs_reconciliation: 'with', scheduled_remote: 'with',
+    published: 'already', uploaded_private: 'already', uploaded_unlisted: 'already',
+  });
+});
+
+test('live on one platform and planned on another: the owner is asked about the planned post, which would go out as it is', () => {
+  const db = freshDb();
+  const v = finishedVideo(db);
+  addNote(db, v.contentId, { versionId: v.versionId, second: 3, text: 'x', key: 'press-key-0001' });
+  for (const [platform, state] of [['youtube', 'published'], ['instagram', 'scheduled']]) {
+    db.run("INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, created_at, updated_at) VALUES (?, ?, ?, ?, 'apr_1', ?, 'publish_approved', '2026-12-31T00:00:00Z', '2026-12-31T00:00:00Z')", platform, v.contentId, platform, v.versionId, state);
+  }
+  assert.match(notesBrief(db, v.contentId).text, /import it without a contentId\. Ask the owner about the post that is still planned: it goes out as it is\.$/);
+});
+
+test('a posted video whose newest version has no film yet: "Fixed" and Undo work, "Still there" needs a film', async () => {
+  const db = freshDb();
+  const v = finishedVideo(db);
+  const call = api(db);
+  const { notes: [note] } = await call('POST', base(v), press(v));
+  db.run("UPDATE content_items SET state = 'published' WHERE id = ?", v.contentId);
+  const words = addVersion(db, v.contentId, notePackage(db, { title: 'Another made-up title' }), { createdBy: 'test' });
+  const answer = (body) => call('POST', `${base(v)}/${note.id}/answer`, { versionId: words.id, renderId: null, ...body });
+  assert.equal((await answer({ answer: 'fixed' })).notes.length, 0);
+  assert.equal((await answer({ answer: 'undo' })).notes.length, 1);
+  await assert.rejects(answer({ answer: 'still', second: 3 }), quiet(422));
+  await assert.rejects(call('POST', `${base(v)}/${note.id}/answer`, { answer: 'still', second: 3, versionId: words.id, renderId: v.renderId }), quiet(409, 'version_stale'));
+  await assert.rejects(call('POST', `${base(v)}/${note.id}/answer`, { answer: 'fixed', versionId: v.versionId, renderId: null }), quiet(409, 'version_stale'));
 });
 
 test('a sentence of more than one line stands on one line of the brief', () => {

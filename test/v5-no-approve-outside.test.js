@@ -36,7 +36,7 @@ test('only features/approve/ names the approve endpoint or calls an approve func
   assert.deepEqual(hits.map(rel), []);
 });
 
-test('Review has no approve identifier and only the four requests that make a video or stop that, the source confirmation and the page read for Facts you said can write', () => {
+test('Review has no approve identifier and only the four requests that make a video or stop that, the source confirmation, the page read for Facts you said and his own notes can write', () => {
   const dir = path.join(V5, 'features/review');
   const own = files(dir).filter((f) => path.basename(f) !== 'review.slots.js');
   assert.ok(own.length >= 4, 'the review files are there');
@@ -65,6 +65,14 @@ test('Review has no approve identifier and only the four requests that make a vi
       const call = "api('POST', `/api/content/${encodeURIComponent(id)}/said-facts`, { url })"; // reads one page; approves and posts nothing
       assert.ok(rest.includes(call), call);
       rest = rest.replace(call, '');
+    }
+    if (rel(f) === 'features/review/video-notes.api.js') { // his notes on the video and nothing else: approves and posts nothing
+      assert.ok(rest.includes('const base = `/api/content/${encodeURIComponent(id)}/notes`;'));
+      assert.ok(rest.includes('const one = (noteId) => `${base}/${encodeURIComponent(noteId)}`;'));
+      for (const call of ["api('POST', base, body)", "api('PUT', one(noteId), { text })", "api('DELETE', one(noteId))", "api('POST', `${one(noteId)}/answer`, body)"]) {
+        assert.ok(rest.includes(call), call);
+        rest = rest.replace(call, '');
+      }
     }
     assert.doesNotMatch(rest, /['"`](?:POST|PUT|PATCH|DELETE)['"`]/i, rel(f));
   }

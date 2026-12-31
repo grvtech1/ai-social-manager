@@ -1,6 +1,7 @@
 /* Notes on the finished video (features/review/video-notes.*.js): the button beside the video and the list on Check. */
 .vn-add { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
 .vn-add:empty, .rv-page:has(.review-video[hidden]) .vn-add, .vn-quiet { display: none; }
+.rv-acts + [data-notes] { margin: 16px 0; } /* a posted video: under the way to the Post screen */
 .vn-help { font-size: var(--fs-help); color: var(--muted); margin: 0; }
 .vn-hint { text-align: center; }
 .vn-box { display: grid; gap: 10px; min-width: 0; }
@@ -23,7 +24,7 @@
 .vn-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .vn-sub { font-size: var(--fs-help); font-weight: 900; margin: 6px 0 4px; }
 .vn-box [data-vn-older] > .vn-help { margin-bottom: 4px; }
-.vn-box [data-vn-form]:empty, .vn-box [data-vn-list]:empty, .vn-box [data-vn-older]:empty, .vn-box [data-vn-foot]:empty, .vn-box [data-vn-brief]:empty { display: none; }
+.vn-box [data-vn-form]:empty, .vn-box [data-vn-list]:empty, .vn-box [data-vn-older]:empty, .vn-box [data-vn-rest]:empty, .vn-box [data-vn-foot]:empty, .vn-box [data-vn-brief]:empty { display: none; }
 /* stays in the tree when empty: a status line that appears together with its words may go unread */
 .vn-told { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .vn-told:has(> .vn-say:empty) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -35,8 +36,9 @@
 @media (min-width: 1101px) and (max-height: 700px) {
   .rv-video:has(.vn-add:not(:empty)) { grid-template-rows: auto 1fr; }
   .rv-video:has(.vn-add:not(:empty)) .review-video { grid-area: 1 / 1 / span 2 / auto; }
-  .rv-video .vn-add { grid-area: 2 / 2; align-self: start; align-items: flex-start; }
+  .rv-video .vn-add { grid-area: 2 / 2; align-self: start; justify-self: start; align-items: flex-start; }
   .rv-video .vn-hint { text-align: left; }
+  .rv-video .vn-new { white-space: normal; text-align: left; }
 }
 /* Phone: the button stands beside the video, which keeps its size and its own full-screen button, so what was in the first view (the
    black button to his checks) stays there. Docked as a strip at the top, it stands beside the small video. */
@@ -46,6 +48,7 @@
   .rv-video .vn-add { align-self: center; }
   :not(.is-docked) > .rv-video:has(.vn-add:not(:empty)) { grid-template-columns: minmax(0, auto) minmax(92px, auto); justify-content: center; }
   :not(.is-docked) > .rv-video:has(.vn-add:not(:empty)) > :not(.review-video, .vn-add) { grid-column: 1 / -1; }
+  :not(.is-docked) > .rv-video .vn-add { max-width: 92px; } /* a longer label ("Finish your note at 0:23") breaks: the video never gives way */
   .is-docked .rv-video:has(.vn-add:not(:empty)) { grid-template-rows: auto auto; align-content: center; }
   .is-docked .rv-video:has(.vn-add:not(:empty)) .review-video { grid-area: 1 / 1 / span 2 / auto; }
   .is-docked .rv-video .vn-add { grid-area: 2 / 2; align-items: flex-start; }
@@ -53,5 +56,6 @@
 /* A very narrow phone has no room beside the video: the button takes its height from it. */
 @media (max-width: 350px) {
   :not(.is-docked) > .rv-video:has(.vn-add:not(:empty)) { grid-template-columns: auto; }
+  :not(.is-docked) > .rv-video .vn-add { max-width: none; }
   :not(.is-docked) > .rv-video:has(.vn-add:not(:empty)) .review-video { height: calc(min(45vh, 480px) - 52px); }
 }

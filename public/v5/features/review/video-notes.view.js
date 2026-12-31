@@ -9,8 +9,11 @@ const at = (words, note) => fmt(words, { at: stamp(note.second) });
 /** Beside the video: the button. */
 export const addView = (label) => html`<button type="button" class="btn sm vn-new" data-vn-new>${label}</button><p class="vn-help vn-hint">${N.addHelp}</p>`;
 
+/** On a posted video, in the paper: the way to a note he had started before. New ones are not made there. */
+export const restView = (label) => html`<button type="button" class="btn sm" data-vn-new>${label}</button>`;
+
 /** The paper the notes stand on. Each part is drawn by itself, so a list that changes never touches what he is typing. */
-export const frameView = () => html`<section class="box vn-box" data-vn-box hidden aria-labelledby="vn-h"><h3 class="sh" id="vn-h">${N.heading}</h3><p class="vn-help" data-vn-newer hidden>${N.newer}</p><div data-vn-form></div><div data-vn-list></div><div data-vn-older></div><div data-vn-foot></div><div class="vn-told"><p class="vn-say" data-vn-say role="status"></p><button type="button" class="btn sm" data-vn-undo hidden>${N.undo}</button></div><div data-vn-brief></div></section>`;
+export const frameView = () => html`<section class="box vn-box" data-vn-box hidden aria-labelledby="vn-h"><h3 class="sh" id="vn-h">${N.heading}</h3><p class="vn-help" data-vn-newer hidden>${N.newer}</p><div data-vn-form></div><div data-vn-list></div><div data-vn-older></div><div data-vn-rest></div><div data-vn-foot></div><div class="vn-told"><p class="vn-say" data-vn-say role="status"></p><button type="button" class="btn sm" data-vn-undo hidden>${N.undo}</button></div><div data-vn-brief></div></section>`;
 
 /** The one box he types in, for a new note or a changed one. Its words are set by script, exactly as he left them. */
 export const formView = ({ title }) => html`<form class="vn-form" novalidate><label class="vn-label" for="vn-text">${title}</label><textarea id="vn-text" data-vn-text rows="3" placeholder="${N.what}" aria-describedby="vn-keys"></textarea><p class="vn-help" id="vn-keys">${N.keys}</p><div class="vn-acts"><button type="submit" class="btn sm" data-vn-save>${N.save}</button><button type="button" class="btn sm" data-vn-close>${N.close}</button><button type="button" class="btn sm" data-vn-use hidden></button></div></form>`;
