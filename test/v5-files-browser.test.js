@@ -37,8 +37,8 @@ async function prepare(db) {
     if (bytes && !missing) fs.writeFileSync(file, bytes);
     db.run(
       `INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution, usage_rights, rights_note, platforms_allowed_json, voice_consent, illustrative, privacy_checked, content_id, created_at, meta_json)
-       VALUES (?, ?, ?, ?, 'x', 'user_upload', ?, ?, ?, ?, '["youtube","instagram"]', 0, 0, ?, ?, ?, ?)`,
-      id(n), kind, file, name, license, credit, rights, note, checked, content, at(n * 50), meta ? JSON.stringify(meta) : null,
+       VALUES (?, ?, ?, ?, ?, 'user_upload', ?, ?, ?, ?, '["youtube","instagram"]', 0, 0, ?, ?, ?, ?)`,
+      id(n), kind, file, name, `made-up-${n}`, license, credit, rights, note, checked, content, at(n * 50), meta ? JSON.stringify(meta) : null,
     );
     return id(n);
   };

@@ -40,8 +40,9 @@ test('UI3 step 5a: Videos, Home "Later", Results and Settings', { skip, timeout:
       await page.size(width);
       await page.go('#/videos', 'document.querySelectorAll(".videos-page .vc").length > 1');
       assert.equal(await page.evalJs('document.title'), 'Videos · AI PopUp');
-      const rows = await page.evalJs('[...document.querySelectorAll(".videos-page .vc")].map((r) => ({ h: r.getBoundingClientRect().height, acts: r.querySelectorAll("a, button").length }))');
+      const rows = await page.evalJs('[...document.querySelectorAll(".videos-page .vc")].map((r) => ({ h: r.getBoundingClientRect().height, acts: r.querySelectorAll("a, button:not([data-aside])").length, aside: r.querySelectorAll("[data-aside]").length }))');
       assert.ok(rows.every((r) => r.acts <= 1), 'one action per row');
+      assert.ok(rows.every((r) => r.aside <= 1), 'beside it at most the quiet "Set aside"');
       assert.ok(await page.evalJs('[...document.querySelectorAll(".videos-page .vc")].filter((r) => r.getBoundingClientRect().bottom <= innerHeight).length') >= Math.min(3, rows.length), 'several videos on the first screen');
       await shot(`step5a-videos-${width}`);
       await page.evalJs('document.querySelector("#search").focus()');
