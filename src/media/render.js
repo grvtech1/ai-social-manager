@@ -10,6 +10,8 @@ import { transition } from '../content/states.js';
 import { renderFingerprintInput } from '../content/package-schema.js';
 import { cardFits, coverFaceSvg, coverSplitSvg, coverSvg, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, hookRoom, hookRow, layoutFrame, sceneSvg, splitFrame, svgToPng, svgToPngAsync, VIDEO_CANVAS } from './slides.js';
 import { buildAss, reachesYourHalf, CAPTION_LAYOUT_VERSION, captionKeyTerms, captionLimits, expandWords, toSrt, toVtt } from './captions.js';
+import { CAPTION_LOOKS_VERSION, fxLook } from '../../public/v5/features/edit/capfx/index.js';
+import { importantOf } from '../../public/v5/features/edit/capfx/important.js';
 import { buildKineticAss, resolveAccent as resolveKineticAccent } from '../moves/captions-kinetic.js';
 import { captionZoneReport, faceCaptionZone } from './face-caption-zone.js';
 import { BT709, lastPassArgs, readColours, TO_BT709, withEncoder } from './encoder.js';
@@ -194,6 +196,8 @@ export function renderSettings(settings, narrationAsset, pkg = null, transcript 
     ...(fixes.cutWords ? { cutWords: 1 } : {}),
     // And for a video whose spoken word is underlined: earlier renders cut the underline between the letters (captions.js buildAss).
     ...(p.captions.highlightStyle === 'underline' ? { underline: 1 } : {}),
+    // Only for a video with a moving look, so it is made again when a look is drawn differently (capfx).
+    ...(fxLook(p.captions.highlightStyle) ? { captionLooks: CAPTION_LOOKS_VERSION } : {}),
     ...(p.captions.faceTrack ? { captionFaceTrack: true } : {}),
     ...(p.captions.alignedTimes ? { captionAlignedTimes: true } : {}),
     // Only present when off, so existing renders keep their fingerprints.
@@ -2040,7 +2044,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const capKt = settings.production.captions.keyTerms ? captionKeyTerms(pkg) : null;
     // Capture the full build result so the QC overlap check below can read the actual
     // per-cue placements (including any promoted headerHeight) without re-calling captionPlacement.
-    const assResult = c.style === 'kinetic' ? buildKineticAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt, accent: resolveKineticAccent(c.kinetic?.accent ?? 'cardStyle', capSettings, pkg) }) : buildAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt, byHand: Boolean(pkg.editSettings?.captions?.cues) });
+    const assResult = c.style === 'kinetic' ? buildKineticAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt, accent: resolveKineticAccent(c.kinetic?.accent ?? 'cardStyle', capSettings, pkg) }) : buildAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt, byHand: Boolean(pkg.editSettings?.captions?.cues), important: c.highlightStyle === 'pop' ? importantOf(pkg) : undefined });
     const { ass, issues: assIssues, headerHeight: captionHeaderHeight, fallbacks: captionFallbacks } = assResult;
     const captionIssues = [...overrideIssues, ...assIssues];
     if (captionFallbacks.length) {

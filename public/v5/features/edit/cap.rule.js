@@ -53,45 +53,58 @@ export function reachesYourHalf(settings, frame) {
  * lower band cannot hold readable text, use a measured above-head band or reserve a header.
  * The latter must be applied to the complete picture by the final compositor.
  */
-export function captionPlacement(cue, { settings, frame, fontSize, lineCount = 1, scale = 1, widthAtSize = null, headerHeight = 0 }) {
+export function captionPlacement(cue, { settings, frame, fontSize, lineCount = 1, scale = 1, widthAtSize = null, headerHeight = 0, block = null }) {
   const explicit = Number.isFinite(cue?.marginV) && cue.marginV > 0 ? H - cue.marginV : frame.captionBottom;
   const faceBottom = cue?.faceBottom ?? frame.faceBottom;
   const requested = Number.isFinite(fontSize) ? fontSize : settings.production.captions.fontSize;
   const position = captionCanvasPosition(settings);
+  const factor = Math.max(1, lineCount) * 1.3 * Math.max(1, scale);
+  // A moving look (capfx) brings its own block: how high and wide it stands at a size, its paper, box and rise counted. It is made smaller until it
+  // fits. On the seam it is never taller than the plain captions are there: the band for one line, their own height for more.
+  const heightOf = (size) => (block ? Math.ceil(block.height(size)) : Math.ceil(size * factor + CAPTION_OUTLINE * 2 + CAPTION_SHADOW));
+  const onSeam = Boolean(frame.seamY) || (Number.isFinite(cue?.marginV) && cue.marginV > 0);
+  const band = block && onSeam ? (frame.seamY ? frame.captionBottom - frame.captionTop : Math.round(captionFontSize(settings) * 1.3 + 44)) : Infinity;
+  const plain = captionFontSize(settings) * Math.max(1, lineCount) * 1.3 * (settings.production.captions.popScale ? CAPTION_POP : 1);
+  const seamRoom = Math.max(band, Math.ceil(plain + CAPTION_OUTLINE * 2 + CAPTION_SHADOW));
+  const fitted = (most, room) => {
+    let size = most;
+    while (size > 0 && (heightOf(size) > Math.min(room, seamRoom) || block.width(size) > W - settings.production.safeArea.left - settings.production.safeArea.right)) size -= 1;
+    return size;
+  };
   if (!Number.isFinite(faceBottom) && !position && !headerHeight) {
     // Simple placement (no face, no canvas position, no header): derive bottom/height from the
     // same formula fitBand uses so callers (placements array, QC check) always get finite values.
-    const simpleHeight = Math.ceil(requested * Math.max(1, lineCount) * 1.3 * Math.max(1, scale) + CAPTION_OUTLINE * 2 + CAPTION_SHADOW);
-    return { marginV: Math.round(H - explicit), fontSize: requested, adjusted: false, positioned: false, bottom: explicit, height: simpleHeight };
+    const size = block ? fitted(requested, Infinity) : requested;
+    return { marginV: Math.round(H - explicit), fontSize: size, adjusted: size !== requested, positioned: false, bottom: explicit, height: heightOf(size) };
   }
   if (Number.isFinite(faceBottom) && (faceBottom < 0 || faceBottom >= H)) throw new Error('The measured face boundary is outside the output frame');
   if (position && requested < 24) throw new Error('Caption scale makes the text smaller than 24 output pixels; increase the size or scale');
   const safeTop = settings.production.safeArea.top;
   const safeBottom = H - settings.production.safeArea.bottom;
   // a place that reaches into your half of a split video stays on the seam (the screen half takes any place)
-  const seamLocked = reachesYourHalf(settings, frame) || (Number.isFinite(cue?.marginV) && cue.marginV > 0);
+  const reaches = reachesYourHalf(settings, frame) || Boolean(block && position && frame.seamY && frame.order !== 'clipTop' && position.y * H - heightOf(requested) < frame.captionTop);
+  const seamLocked = reaches || (Number.isFinite(cue?.marginV) && cue.marginV > 0);
   const bottomLimit = position && seamLocked ? Math.min(safeBottom, explicit) : safeBottom;
   const gap = 18 + CAPTION_OUTLINE + CAPTION_SHADOW;
   const lowerBoundary = Number.isFinite(faceBottom) ? Math.max(safeTop, faceBottom + gap) : safeTop;
-  const factor = Math.max(1, lineCount) * 1.3 * Math.max(1, scale);
   const safeLeft = settings.production.safeArea.left;
   const safeRight = W - settings.production.safeArea.right;
   const edge = CAPTION_OUTLINE + CAPTION_SHADOW;
   const fitBand = (top, limit, wantedBottom, fallback = null, reserved = 0) => {
-    let size = Math.min(requested, Math.floor((limit - top - CAPTION_OUTLINE * 2 - CAPTION_SHADOW) / factor));
+    let size = block ? fitted(requested, limit - top) : Math.min(requested, Math.floor((limit - top - CAPTION_OUTLINE * 2 - CAPTION_SHADOW) / factor));
     // Fallback bands are concrete positioned blocks, with the same real glyph measurement
     // as a canvas position. Never move a too-wide block outside the safe edges.
-    if ((position || fallback) && widthAtSize) while (size > 0 && widthAtSize(size) + edge * 2 > safeRight - safeLeft) size -= 1;
+    if (!block && (position || fallback) && widthAtSize) while (size > 0 && widthAtSize(size) + edge * 2 > safeRight - safeLeft) size -= 1;
     if (size < Math.min(reserved ? 24 : 48, requested)) return null;
-    const height = Math.ceil(size * factor + CAPTION_OUTLINE * 2 + CAPTION_SHADOW);
+    const height = heightOf(size);
     const bottom = Math.min(limit, Math.max(wantedBottom, top + height));
-    const width = widthAtSize ? widthAtSize(size) : frame.w;
+    const width = block ? block.width(size) - edge * 2 : widthAtSize ? widthAtSize(size) : frame.w;
     const halfWidth = Math.min(safeRight - safeLeft, width + edge * 2) / 2;
     const wantedX = position ? position.x * W : (safeLeft + safeRight) / 2;
     const x = Math.min(safeRight - halfWidth, Math.max(safeLeft + halfWidth, wantedX));
     return { marginV: Math.round(H - bottom), fontSize: size, adjusted: bottom !== explicit || size !== requested, positioned: Boolean(position || fallback), x: Math.round(x * 10) / 10, bottom: Math.round(bottom * 10) / 10, width, height, seamLocked, ...(fallback ? { fallback, headerHeight: reserved, bandTop: top, bandBottom: limit } : {}) };
   };
-  const reserveForBlock = () => Math.min(H - 320, Math.ceil((safeTop + Math.ceil(requested * factor + CAPTION_OUTLINE * 2 + CAPTION_SHADOW) + gap + 24) / 2) * 2);
+  const reserveForBlock = () => Math.min(H - 320, Math.ceil((safeTop + heightOf(requested) + gap + 24) / 2) * 2);
   if (headerHeight) {
     // Another cue may have requested the initial header with fewer lines or a smaller
     // kinetic scale. Promote the shared header to the largest requested readable block.

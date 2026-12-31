@@ -569,7 +569,7 @@ export const packageSchema = z.object({
       fontSize: z.number().int().min(24).max(100).optional(),
       maxWordsPerChunk: z.number().int().min(1).max(12).optional(),
       maxLines: z.number().int().min(1).max(3).optional(),
-      highlightStyle: z.enum(['colour', 'underline', 'highlighter', 'box', 'none']).optional(),
+      highlightStyle: z.enum(['colour', 'underline', 'highlighter', 'box', 'none', 'paper', 'slide', 'pop']).optional(),
       kinetic: z.object({ variant: z.enum(['word', 'phrase']) }).strict().optional(),
       position: z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1),scale:z.number().min(0.5).max(1.5)}).strict().optional(),
       cues: z.array(captionCue).max(2000).optional(),

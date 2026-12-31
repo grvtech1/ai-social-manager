@@ -4,6 +4,8 @@ import { measure, wrapText, hasDevanagari } from './fonts.js';
 import { W, H } from './slides.js';
 import { CAPTION_OUTLINE, CAPTION_POP, CAPTION_SHADOW, CAPTION_SPACING, captionFontSize, captionLineWidth, captionPlacement, captionRoom } from '../../public/v5/features/edit/cap.rule.js';
 import { breakWords, evenLines, litTimes } from '../../public/v5/features/edit/cap.breaks.js';
+import { blockOf, captionParts, fxLook, lookSize } from '../../public/v5/features/edit/capfx/index.js';
+import { fxEvents, FX_STYLE } from '../../public/v5/features/edit/capfx/write-ass.js';
 
 // Where a caption stands, how wide its lines are and which short ones are joined: the player of the Edit screen reads the same rule.
 export { CAPTION_OUTLINE, CAPTION_SHADOW, CAPTION_SPACING, captionFontSize, captionLineWidth, captionPlacement, mergeShortCues, MIN_CUE, reachesYourHalf } from '../../public/v5/features/edit/cap.rule.js';
@@ -264,7 +266,7 @@ export const captionPositionTag = (placement) => placement.positioned ? `{\\an2\
  * colour, the word being spoken in their active colour. `byHand`: captions he typed as a list keep
  * the lines they always had. Returns {ass, issues} where issues lists chunks that do not fit.
  */
-export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight = 0, byHand = false }) {
+export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight = 0, byHand = false, important = undefined }) {
   const cap = settings.production.captions;
   const capColors = cap.colors;
   const fontSize = captionFontSize(settings);
@@ -281,7 +283,13 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
   const active = assColour(capColors.active);
   const normal = assColour(capColors.text);
   const key = assColour(capColors.key);
-  const highlight = cap.highlightStyle ?? 'colour';
+  // The moving looks (capfx): not over captions that move by their own style or are not marked at all, and not in Devanagari, whose letters join so
+  // that widths cannot be summed. A Devanagari video that chose one keeps the look captions had before.
+  const chosen = cap.highlightStyle ?? 'colour';
+  const moving = cap.style !== 'kinetic' && cap.highlightWord !== false ? fxLook(chosen) : null;
+  const fx = moving && !anyDeva ? moving : null;
+  const highlight = moving && anyDeva ? 'colour' : chosen;
+  const drawn = []; // of a moving look: { lines, size (of the plain captions), x, bottom } of each caption
   const shown = (t) => (keyTerms?.has(keyOf(t)) ? `{\\c${key}}${assEscape(t)}{\\c${normal}}` : assEscape(t));
   const events = cues.flatMap((c, i) => {
     const filled = wrapText(c.text, { size: fontSize, weight: CAPTION_WEIGHT, maxWidth, maxLines: cap.maxLines });
@@ -299,9 +307,16 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
     // A caption may sit at its own height (a split point in a face-first video: on the seam); 0 = the style's.
     const visualScale = cap.popScale ? CAPTION_POP : 1;
     const widthAtSize = size => Math.max(...wrapped.lines.map(line => (measure(line, size, CAPTION_WEIGHT) + Math.max(0, line.length - 1) * CAPTION_SPACING) * visualScale));
-    const placement = captionPlacement(c, { settings, frame, fontSize, lineCount: wrapped.lines.length, scale: visualScale, widthAtSize, headerHeight });
+    const block = fx ? blockOf(fx, lineWords) : null;
+    const placement = captionPlacement(c, { settings, frame, fontSize: fx ? lookSize(fx, fontSize) : fontSize, lineCount: wrapped.lines.length, scale: block ? 1 : visualScale, widthAtSize, headerHeight, block });
     if (placement.fallback) fallbacks.push({ index: i, mode: placement.fallback, headerHeight: placement.headerHeight, top: placement.bottom - placement.height, bottom: placement.bottom, fontSize: placement.fontSize });
     placements.push({ index: i, bottom: placement.bottom, height: placement.height, faceTop: c.faceTop, faceBottom: c.faceBottom });
+    if (fx) {
+      const at = { x: placement.positioned ? placement.x : (settings.production.safeArea.left + W - settings.production.safeArea.right) / 2, bottom: placement.bottom, size: placement.fontSize };
+      drawn.push({ lines: lineWords, size: placement.fontSize / fx.scale, x: at.x, bottom: at.bottom });
+      const times = c.wordTimes?.length === all.length ? c.wordTimes : timeChunks(all, c.start, c.end - c.start);
+      return fxEvents(captionParts({ style: chosen, lines: lineWords, at, cue: c, next: cues[i + 1]?.start, times, colours: capColors, keys: keyTerms, important }), { time: assTime, escape: assEscape });
+    }
     const mv = Number.isFinite(c.marginV) || placement.adjusted ? placement.marginV : 0;
     const sizeTag = `${captionPositionTag(placement)}${placement.fontSize !== fontSize ? `{\\fs${placement.fontSize}}` : ''}`;
     if (!cap.highlightWord || highlight === 'none' || all.length < 2) {
@@ -326,7 +341,7 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
     });
   });
   const requiredHeader = Math.max(headerHeight, ...fallbacks.map(f => f.headerHeight || 0));
-  if (requiredHeader > headerHeight) return buildAss(cues, { settings, frame, keyTerms, headerHeight: requiredHeader, byHand });
+  if (requiredHeader > headerHeight) return buildAss(cues, { settings, frame, keyTerms, headerHeight: requiredHeader, byHand, important });
   const marginV = H - frame.captionBottom; // split screens: the caption sits on the seam
   const marginL = settings.production.safeArea.left;
   const marginR = settings.production.safeArea.right;
@@ -342,11 +357,12 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     `Style: Caption,${fontName},${fontSize},${assColour(capColors.text)},${assColour(capColors.active)},&H00000000,&H64000000,${bold},0,0,0,100,100,${CAPTION_SPACING},0,1,${CAPTION_OUTLINE},${CAPTION_SHADOW},2,${marginL},${marginR},${marginV},1`,
     ...highlightStyleLines(highlight, { fontName, fontSize, bold, active, marginL, marginR, marginV }),
+    ...(fx ? [FX_STYLE] : []),
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
     ...events,
     '',
   ].join('\n');
-  return { ass, issues, headerHeight, fallbacks, placements };
+  return { ass, issues, headerHeight, fallbacks, placements, ...(fx ? { drawn } : {}) };
 }

@@ -100,7 +100,8 @@ export function captionStill(db, given, contentId) {
   const seconds = (found?.timings ?? parseJson(rows[0]?.timings_json, {})).scenes?.find((s) => s.sceneId === scene?.id)?.speech ?? 0;
   const text = hand ? String(hand[0].text ?? '') : scene ? cueText(scene, seconds, { settings: capSettings, frame }) : '';
   const cue = { start: 0, end: 2, text, ...(clearance ? { faceTop: clearance.faceTop, faceBottom: clearance.faceBottom } : {}) };
-  const caption = text && !kinetic ? captionOfAss(buildAss([cue], { settings: capSettings, frame, keyTerms: cap.keyTerms ? captionKeyTerms(pkg) : null, byHand: Boolean(hand) }).ass) : null;
+  const built = text && !kinetic ? buildAss([cue], { settings: capSettings, frame, keyTerms: cap.keyTerms ? captionKeyTerms(pkg) : null, byHand: Boolean(hand) }) : null;
+  const caption = built ? built.drawn?.[0] ?? captionOfAss(built.ass) : null; // a moving look says itself where it drew
 
   return {
     kinetic,

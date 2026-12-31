@@ -3,6 +3,7 @@
 // corrections from earlier videos. A changed word keeps what was heard (`was`), so that he sees it and can put it back.
 // A common word is never touched by a sound rule, and whatever would turn a meaning round is only asked (heard-check.js).
 // Pure: words in, new words out.
+import { PRODUCT_NAMES } from '../../public/v5/features/edit/capfx/names.js';
 import { alikeEars, ear } from './ear.js';
 import { PLACES, bare, isCommon, sameSpelling } from './common-words.js';
 
@@ -33,9 +34,7 @@ const NAME_SECONDS = 2.5; // a name is said in one go
 const TORN_SECONDS = 0.6; // so are the two halves of a number
 export const MAX_PAIR_WORDS = 3;
 
-const NAMES = Object.freeze(['Anthropic', 'OpenAI', 'Google', 'Microsoft', 'DeepSeek', 'DeepMind', 'NVIDIA', 'Perplexity', 'Mistral', 'Alibaba', 'ByteDance', 'Qualcomm', 'Salesforce', 'Netflix', 'Spotify',
-  'Infosys', 'Flipkart', 'Zomato', 'Swiggy', 'Cloudflare', 'GitHub', 'OnePlus', 'Xiaomi', 'Realme', 'Motorola', 'Lenovo', 'Huawei', 'Samsung', 'Claude', 'Claude Haiku', 'Claude Opus', 'Claude Sonnet',
-  'ChatGPT', 'Gemini', 'Copilot', 'Midjourney', 'ElevenLabs', 'WhatsApp', 'Instagram', 'YouTube', 'Facebook', 'Telegram', 'LinkedIn', 'Canva', ...PLACES]);
+const NAMES = Object.freeze([...PRODUCT_NAMES, ...PLACES]);
 
 export const headOf = (text) => text.match(/^[^\p{L}\p{M}\p{N}]*/u)[0];
 export const tailOf = (text) => text.match(/[^\p{L}\p{M}\p{N}]*$/u)[0];
