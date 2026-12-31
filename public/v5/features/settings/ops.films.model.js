@@ -4,7 +4,7 @@
 import { films as W } from '../../strings/en.films.js';
 import { countOf, fill, isObject, isoOf, plural, sizeText } from './ops.text.model.js';
 import { ownFile } from '../../core/own-path.js';
-import { watchable } from '../../ui/film-gone.js';
+import { watchable } from '../../core/watch-links.js';
 
 export const OLD_DAYS = 30;
 export const NO_FILM_PICKS = Object.freeze({ open: false, sort: 'old', ticked: Object.freeze([]) });

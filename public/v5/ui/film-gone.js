@@ -2,18 +2,13 @@
 // where to watch it, under its cover; never a broken player and never "missing". Pure: values in, markup out.
 import { html } from '../core/html.js';
 import { ownFile } from '../core/own-path.js';
+import { watchable } from '../core/watch-links.js';
 import { films as W } from '../strings/en.films.js';
 import { STRINGS, fmt } from '../strings/en.js';
 
 /** "3 Jan 2027"; '' for anything that is not a date. */
 export const goneDay = (iso, timeZone) => (Number.isNaN(Date.parse(iso)) ? ''
   : new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone }).format(new Date(iso)));
-
-const WEB = /^https:\/\/[^\s"'<>]+$/i;
-
-/** The links of the app's answer that are safe to show: an https address of a platform the app knows. */
-export const watchable = (links) => (Array.isArray(links) ? links : [])
-  .filter((l) => Object.hasOwn(STRINGS.post.platform, l?.platform) && WEB.test(String(l.url ?? '')));
 
 export const linkView = ({ platform, url }) => html`<a class="tlink" href="${url}" target="_blank" rel="noopener noreferrer">${STRINGS.post.platform[platform]}</a>`;
 
