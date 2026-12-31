@@ -10,6 +10,7 @@ import { openDatabase } from './db/database.js';
 import { getOps, getSettings } from './core/settings.js';
 import { createSecretStore } from './core/secrets.js';
 import { createWorkerWithPublishLane } from './jobs/publish-lane.js';
+import { createKeepAwake } from './core/keep-awake.js';
 import { createHandlers } from './jobs/handlers.js';
 import { createScheduler } from './jobs/scheduler.js';
 import { enqueue, RECONCILE_MAX_ATTEMPTS, recoverExpiredLeases } from './jobs/queue.js';
@@ -184,7 +185,7 @@ async function main() {
   });
   quickTunnel.cleanupStale();
   const handlers = createHandlers({ db, secrets, getSettings: settingsNow, quickTunnel,veoRuntime });
-  const worker = createWorkerWithPublishLane({ db, handlers, log: log.child('worker') });
+  const worker = createWorkerWithPublishLane({ db, handlers, log: log.child('worker'), keepAwake: createKeepAwake({ log: log.child('awake') }) });
   const scheduler = createScheduler({ db, getSettings: settingsNow, log: log.child('scheduler'), liveJobs: () => worker.liveJobIds(),onRecovered:(jobs)=>veoRuntime.recover({queueJobs:jobs,poll:false}) });
   const telegram = createTelegramService({ db, secrets, getSettings: settingsNow, log: log.child('telegram'), workerStatus: () => worker.status(),
     phoneUrl: () => (phoneAccess.isEnabled() && phoneHost.host() ? `https://${phoneHost.host()}` : null) });

@@ -72,7 +72,7 @@ export function workerHealth(status, now = Date.now(), limitFor = maxRunFor) {
 }
 
 /** `types` / `excludeTypes`: which job types this worker claims (the publish lane takes only publish jobs; see publish-lane.js). */
-export function createWorker({ db, handlers, log, maxRunMs = maxRunFor, clock = Date.now, wait = sleep, types = null, excludeTypes = null }) {
+export function createWorker({ db, handlers, log, maxRunMs = maxRunFor, clock = Date.now, wait = sleep, types = null, excludeTypes = null, keepAwake = null }) {
   const workerId = `${os.hostname()}:${process.pid}`;
   let running = false;
   let loopActive = false;
@@ -135,6 +135,7 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor, clock = 
       }
       controller.abort(cancellation);
     }, ms);
+    const letSleep = keepAwake?.(job.type); // a post being sent or a video being made: the laptop stays up until it ends (core/keep-awake.js)
     try {
       const result = await withJobContext(scope, () => handler(job.payload, ctx));
       if (controller.signal.aborted) throw controller.signal.reason;
@@ -175,6 +176,7 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor, clock = 
       log.warn(`job ${job.type} ${budget ? 'paused' : 'failed'}`, { id: job.id, error: err?.message, code: err?.code, ...(err?.metaRaw ? { metaRaw: err.metaRaw } : {}) });
       if (!(err instanceof AppError)) log.error('unexpected job error', { id: job.id, stack: String(err?.stack ?? '').slice(0, 1500) });
     } finally {
+      letSleep?.();
       stopRequests.delete(job.id);
       scope.active = false;
       clearInterval(beat);
