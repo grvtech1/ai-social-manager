@@ -5,6 +5,14 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 1 Jan 2027, later: one story in Ideas is one piece of news
+
+- **Ideas no longer joins different news by one shared word.** "Key findings", "Master Key" and "Key Specifications" stood in one story, and a script made from it would have had all three as its sources. Two articles about one product are now one story only while the product's name is new in the news, as in the days of a launch, or when their headlines are alike. A new version counts as a new name ("Nano Banana 3"). The next look for new stories also takes the stories apart that are joined wrongly now; nothing you picked, used or removed changes.
+- **Fewer false big stories.** "Hackers" and "RAM" had become big stories out of unrelated articles. An image, video or voice model of a big lab now counts as a model launch, and a headline with "Banana" or "bank" is no longer read as a ban.
+- **Settings says how a new video's captions look.** The note "Caption look" on top said "Classic" although every new video starts with Paper strip. It now says the look a new video really gets.
+
+---
+
 ## 1 Jan 2027: a quieter Check, notes with a second, disk room, and what worked
 
 - **A quieter Check.** Warnings that at least three of the last five videos you approved had too, no less bad, now stand in one closed line at the end, such as "4 small notes, same as your last videos". What is new, or stops a video, stands open above it. A finished video you bring in is now also looked at for a black or a frozen picture: until now only videos built in the app were. No rule for approving or posting changed.
