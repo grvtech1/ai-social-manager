@@ -131,7 +131,7 @@ function sameNewsTest(db) {
     if (jaccard(keywords(title), keywords(other)) >= SAME_NAME_SIMILARITY) return true;
     stored ??= new Map(db.all('SELECT id, title, retrieved_at FROM evidence').map((e) => [e.id, { title: String(e.title ?? ''), small: String(e.title ?? '').toLowerCase(), at: Date.parse(e.retrieved_at) }]));
     const began = stored.get(ids[0])?.at;
-    if (began === undefined) return false;
+    if (!Number.isFinite(began)) return false;
     // Each headline of the story may write the name longer than the first one does ("Nano Banana", then "Nano Banana 3").
     return [...new Set(ids.map((id) => sharedName(key, stored.get(id)?.title ?? '', other)))].some((name) => isNew(name, began));
   };
@@ -141,11 +141,12 @@ function sameNewsTest(db) {
  * Put new evidence into topics. An article joins the open story about the same product (25 Oct 2026: Muse, Dots and
  * Claude Duet were one topic per article, worded too differently to match) when it is the same news (sameNewsTest), else a
  * topic whose title it matches, else it starts a topic. A follow-up keeps its story alive: the story expires with its newest article.
+ * The monthly recap is no story: it holds different news on purpose, and nothing joins it.
  */
 export function upsertTopicsFromEvidence(db, evidenceRows, settings, now, sameNews = sameNewsTest(db)) {
   const since = (days) => new Date(now.getTime() - days * 86_400_000).toISOString();
   const recentTopics = db
-    .all("SELECT id, title, evidence_ids_json, demand_json, expires_at, created_at FROM topics WHERE kind = 'time_sensitive' AND status IN ('candidate', 'selected') AND created_at >= ?", since(STORY_DAYS))
+    .all("SELECT id, title, evidence_ids_json, demand_json, expires_at, created_at FROM topics WHERE kind = 'time_sensitive' AND status IN ('candidate', 'selected') AND origin IS NOT 'recap' AND created_at >= ?", since(STORY_DAYS))
     .map((t) => ({ ...t, kw: keywords(t.title), ids: parseJson(t.evidence_ids_json, []), key: topicKey(t) }));
   const titlesFrom = since(TITLE_DAYS);
   let created = 0;
@@ -175,7 +176,7 @@ export function upsertTopicsFromEvidence(db, evidenceRows, settings, now, sameNe
     // back as a candidate; one he dismissed, or that expired or was used, stays as it is (and is never made twice).
     const before = db.get('SELECT id, status, demand_json FROM topics WHERE cluster_key = ?', `ev:${ev.id}`);
     if (before) {
-      if (before.status === 'merged') {
+      if (before.status === 'merged' && expires >= now.toISOString()) {
         const { mergedInto: _gone, ...demand } = parseJson(before.demand_json, {});
         db.run("UPDATE topics SET status = 'candidate', evidence_ids_json = ?, demand_json = ?, expires_at = ?, updated_at = ? WHERE id = ?",
           JSON.stringify([ev.id]), JSON.stringify(demand), expires, nowIso(), before.id);
@@ -184,6 +185,7 @@ export function upsertTopicsFromEvidence(db, evidenceRows, settings, now, sameNe
       }
       continue;
     }
+    if (expires < now.toISOString()) continue; // past its days: it would only open a topic that ends at once
     const id = newId('top');
     db.run(
       `INSERT INTO topics (id, title, pillar, series, audience, problem, kind, status, evidence_ids_json, cluster_key, origin, expires_at, created_at, updated_at)
@@ -201,8 +203,7 @@ export function upsertTopicsFromEvidence(db, evidenceRows, settings, now, sameNe
  * unrelated articles into one topic, which then outranked Genie 4 and Gemini 4 Carbon). An article belongs to a topic
  * when it started the topic, is the same news about the topic's product, or has a title like the topic's (the same tests
  * that let it join). The others leave and are put into topics again: their own story, a matching topic, or a new one
- * (an article past its days into none). Candidates
- * only: a topic picked for a video keeps its list. Returns { moved, topics }.
+ * (an article past its days opens none). Candidates only: a topic picked for a video keeps its list. Returns { moved, topics }.
  */
 export function repairStoryMembers(db, settings, now = new Date(), sameNews = sameNewsTest(db)) {
   // Only what research put together: the monthly recap holds different news on purpose.
@@ -234,8 +235,7 @@ export function repairStoryMembers(db, settings, now = new Date(), sameNews = sa
     loose.push(...leave);
     topics += 1;
   }
-  const fresh = loose.filter((e) => expiryOf(e, settings, now) >= now.toISOString());
-  if (fresh.length) upsertTopicsFromEvidence(db, fresh, settings, now, sameNews);
+  if (loose.length) upsertTopicsFromEvidence(db, loose, settings, now, sameNews);
   return { moved: loose.length, topics };
 }
 
@@ -245,7 +245,7 @@ export function repairStoryMembers(db, settings, now = new Date(), sameNews = sa
  * (demand_json.mergedInto). Returns how many were merged.
  */
 export function mergeStoryFamilies(db, now = new Date(), sameNews = sameNewsTest(db)) {
-  const open = db.all("SELECT * FROM topics WHERE kind = 'time_sensitive' AND status IN ('candidate', 'selected') AND created_at >= ?", new Date(now.getTime() - STORY_DAYS * 86_400_000).toISOString());
+  const open = db.all("SELECT * FROM topics WHERE kind = 'time_sensitive' AND status IN ('candidate', 'selected') AND origin IS NOT 'recap' AND created_at >= ?", new Date(now.getTime() - STORY_DAYS * 86_400_000).toISOString());
   const byKey = new Map();
   for (const t of open) {
     const ids = parseJson(t.evidence_ids_json, []);

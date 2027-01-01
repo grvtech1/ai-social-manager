@@ -223,3 +223,36 @@ test('repair leaves the monthly recap alone: its sources are different news on p
   assert.deepEqual(repairStoryMembers(db, settings, NOW), { moved: 0, topics: 0 });
   assert.equal(stories(db)[0].length, 3);
 });
+
+test('a recap takes no article and no story in, and no story takes the recap: the story grows, the recap stays as it is', () => {
+  const { db, settings } = setup();
+  const [zumo, ...others] = ['Meta’s cute, creepy Zumo AI agent is here', 'Google Maps learns to park', 'Samsung folds a phone twice'].map((t) => article(db, t, daysAgo(3)));
+  upsertTopicsFromEvidence(db, [zumo], settings, daysAgo(3));
+  db.run(`INSERT INTO topics (id, title, pillar, series, kind, status, evidence_ids_json, cluster_key, origin, created_at, updated_at) VALUES ('top_recap', 'Meta’s Zumo AI agent and 2 more changes that mattered', 'news', 'ai-news', 'time_sensitive', 'candidate', ?, 'recap:2026-12', 'recap', ?, ?)`,
+    JSON.stringify([zumo, ...others].map((r) => r.id)), daysAgo(2).toISOString(), daysAgo(2).toISOString());
+  run(db, settings, daysAgo(1), ['Zumo crosses 10 million downloads in a day', 'TechCrunch']);
+  run(db, settings, NOW, ['Why I stopped letting Zumo read my inbox', 'Wired']);
+  assert.deepEqual(stories(db).map((t) => t.length), [3, 3]);
+  assert.deepEqual(stories(db)[1], [zumo, ...others].map((r) => r.title), 'the recap has its own three sources');
+});
+
+test('repair: an old article that left the wrong topic joins its own story when that is open', () => {
+  const { db, settings } = setup();
+  known(db, 'Docker Desktop gets a faster start on Windows', 'Docker raises the price of its team plan', 'How I back up my Docker volumes', 'Docker and Podman compared');
+  const max = settings.research.newsMaxAgeDays;
+  const outage = article(db, 'Docker Hub outage breaks builds for hours', daysAgo(1));
+  upsertTopicsFromEvidence(db, [outage], settings, daysAgo(1));
+  const podman = article(db, 'I replaced Docker with Podman on my home server', daysAgo(2)), old = article(db, 'Docker Hub outage breaks builds again', daysAgo(max + 2), 'The Register');
+  db.run(`INSERT INTO topics (id, title, pillar, series, kind, status, evidence_ids_json, cluster_key, origin, created_at, updated_at) VALUES ('top_p', ?, 'news', 'ai-news', 'time_sensitive', 'candidate', ?, ?, 'research', ?, ?)`,
+    podman.title, JSON.stringify([podman.id, old.id]), `ev:${podman.id}`, daysAgo(2).toISOString(), daysAgo(1).toISOString());
+  assert.deepEqual(repairStoryMembers(db, settings, NOW), { moved: 1, topics: 1 });
+  assert.deepEqual(stories(db).map((t) => t.length).sort(), [1, 2]);
+});
+
+test('the known limit: a word with only one or two old headlines and three new ones in two days counts as a launch', () => {
+  const { db, settings } = setup();
+  known(db, 'Signal tests a backup option', 'How to move Signal to a new phone');
+  run(db, settings, daysAgo(1), ['I moved my family chat to Signal and nobody left', 'XDA'], ['A fake Signal app steals photos, warns agency', 'BleepingComputer']);
+  run(db, settings, NOW, ['Three hidden settings in Signal worth knowing', 'CNET']);
+  assert.deepEqual(stories(db).map((t) => t.length), [3], 'three different stories stand in one: the price of finding a launch after a leak');
+});
