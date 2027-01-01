@@ -15,10 +15,13 @@ const FOLLOWS = Object.freeze(['style', 'fontSize', 'maxWordsPerChunk', 'highlig
 /** The saved caption settings with what he has chosen on top of them. */
 export const captionsNow = (store) => ({ ...store.baselineValue(AT), ...Object.fromEntries(FOLLOWS.map((k) => [k, valueNow(store, `${AT}.${k}`)])) });
 
+/** The captions of a new video made with these settings (edit/capfx/new-video.js), as captionStyle() reads them. */
+export const newVideoLook = (captions) => captionStyle(withCaptionLook({}, { production: { captions } }, { isNew: true }), { production: { captions } });
+
 export function sampleMarkup(captions, measure) {
   if (captions.style === 'kinetic') return html`<p class="set-hint">${W.sample.moves}</p>`;
   const settings = { production: { captions } };
-  const look = captionStyle(withCaptionLook({}, settings, { isNew: true }), settings); // as a new video will have them
+  const look = newVideoLook(captions);
   const words = W.sample.words.split(' ').slice(0, look.maxWords).map((text) => ({ text }));
   return html`<figure class="set-sample"><figcaption class="set-hint">${W.sample.title}</figcaption>${sampleView({ words, look, spot: captionSpot(null, settings), measure })}</figure>`;
 }

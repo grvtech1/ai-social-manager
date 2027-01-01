@@ -100,6 +100,14 @@ test('the few settings on top are real fields, are short cuts and not second con
   assert.ok(text(quickView(s)).includes('7:00 pm'));
 });
 
+test('the caption tile says how a new video will look, not the name of the inner style', () => {
+  const tile = (captions) => text(quickView(store({ production: { captions } }))).match(/Caption look\s*(.*?)\s*Change/)?.[1];
+  assert.equal(tile({ style: 'chunk', highlightStyle: 'colour', highlightWord: true }), 'Paper strip', 'nothing chosen by him: every new video starts with it');
+  assert.equal(tile({ style: 'chunk', highlightStyle: 'highlighter', highlightWord: true }), 'Bold yellow', 'his own choice stays');
+  assert.equal(tile({ style: 'chunk', highlightStyle: 'colour', highlightWord: false }), 'Clean');
+  assert.equal(tile({ style: 'kinetic', highlightStyle: 'colour', highlightWord: true }), 'Word by word');
+});
+
 test('the search box has a name, its own status line and no inline style', () => {
   const out = String(findView(store()));
   assert.match(out, /<label[^>]*for="set-find-in"/);

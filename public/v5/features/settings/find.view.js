@@ -1,10 +1,12 @@
 // App v5 Settings: the search box, its results and the few settings on top. Pure: markup only.
 import { html } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
+import { CS } from '../../strings/en.capsound.js';
 import { find as T, QUICK_WORDS } from '../../strings/en.find.js';
 import { settings as W } from '../../strings/en.settings.js';
 import { QUICK } from './find.index.js';
 import { waitsFor } from './find.model.js';
+import { captionsNow, newVideoLook } from './sample.page.js';
 import { defOf, valueNow } from './settings.model.js';
 import { fieldWords, optionLabel, readOnlyText } from './settings.view.js';
 
@@ -41,8 +43,15 @@ export function quickValue(path, value) {
   return readOnlyText(defOf(path), value).replace(/ \(([^)]*)\)/g, ', $1').replace(/\bthis PC\b/g, 'this laptop');
 }
 
+/** The value of one note. The caption look is the one a new video gets ("Paper strip"): the field itself only says whole lines or word by word. */
+function noteValue(store, path) {
+  const value = valueNow(store, path);
+  const look = path === 'production.captions.style' && value !== 'kinetic' ? CS.looks[newVideoLook(captionsNow(store)).look] : null;
+  return look ?? quickValue(path, value);
+}
+
 /** The six notes, each with its value now (an unsaved change too). They are not second controls: a press goes to the one real field. */
-export const quickView = (store) => html`<h2>${T.quick}</h2><ul>${QUICK.map((path) => html`<li><button type="button" class="set-memo" data-find="${path}"><span>${QUICK_WORDS[path]?.label ?? fieldWords(path).label}</span><b>${quickValue(path, valueNow(store, path))}</b><i>${T.change}</i></button></li>`)}</ul>`;
+export const quickView = (store) => html`<h2>${T.quick}</h2><ul>${QUICK.map((path) => html`<li><button type="button" class="set-memo" data-find="${path}"><span>${QUICK_WORDS[path]?.label ?? fieldWords(path).label}</span><b>${noteValue(store, path)}</b><i>${T.change}</i></button></li>`)}</ul>`;
 
 export const findView = () => html`<div role="search"><label class="set-find-l" for="set-find-in">${T.label}</label>
   <input class="set-in" id="set-find-in" type="search" autocomplete="off" spellcheck="false" aria-describedby="set-find-h"><p class="set-hint" id="set-find-h">${T.help}</p>
