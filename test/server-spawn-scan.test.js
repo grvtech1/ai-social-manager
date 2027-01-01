@@ -29,6 +29,7 @@ const legacy = {
 test('detect direct and multiline server launches, including path variables', () => {
   for (const source of [
     "spawn(process.execPath, ['src/server.js'])",
+    "spawn(process.execPath, ['src/start.js'])",
     "cp.spawnSync(process.execPath,\n [path.join(root, 'src', 'server.js')])",
     "const entry = new URL('../src/server.js', import.meta.url); fork(entry)",
     "const args = ['src/server.js']; execFile(process.execPath, args)",
@@ -90,12 +91,12 @@ function expression(tokens, start) {
 function targetsServer(args, values) {
   if (args.some(t => values.has(t))) return true;
   const literals = args.filter(t => /^['"`]/.test(t)).map(t => t.slice(1, -1).replaceAll('\\', '/'));
-  return literals.some(s => /(?:^|[/\s])(?:src\/+server\.js|start\.mjs)(?:$|[\s"'])/i.test(s))
-    || (literals.some(s => /(?:^|\/)src\/?$/.test(s)) && literals.includes('server.js'));
+  return literals.some(s => /(?:^|[/\s])(?:src\/+(?:server|start)\.js|start\.mjs)(?:$|[\s"'])/i.test(s))
+    || (literals.some(s => /(?:^|\/)src\/?$/.test(s)) && literals.some(s => s === 'server.js' || s === 'start.js'));
 }
 
 function launches(source) {
-  if (!source.includes('server.js') && !source.includes('start.mjs')) return 0;
+  if (!source.includes('server.js') && !source.includes('start.js') && !source.includes('start.mjs')) return 0;
   const tokens = tokensOf(source);
   const methods = new Set(['spawn', 'spawnSync', 'fork', 'exec', 'execSync', 'execFile', 'execFileSync']);
   const values = new Set();

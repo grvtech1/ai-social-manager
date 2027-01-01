@@ -484,6 +484,7 @@ node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test
 | [OPERATIONS](docs/OPERATIONS.md) | What runs locally, jobs, emergency stop, backups and restore |
 | [ARCHITECTURE](docs/ARCHITECTURE.md) | One Node process: dashboard, worker and scheduler over one SQLite database |
 | [CLOUD](docs/CLOUD.md) | Free Kaggle GPU renders |
+| [Kuberns trial](docs/KUBERNS-TRIAL.md) | Optional private sample script planner, separate from the laptop dashboard |
 | [PHONE](docs/PHONE.md) | Phone access over Tailscale |
 | [PRESENTER](docs/PRESENTER.md) · [PAGE-BROLL](docs/PAGE-BROLL.md) · [MOTION-CARDS](docs/MOTION-CARDS.md) | Face layouts, web pages and motion cards as B-roll |
 | [STRATEGY](docs/STRATEGY.md) · [AUTOMATION](docs/AUTOMATION.md) | Content plan and what runs by itself |

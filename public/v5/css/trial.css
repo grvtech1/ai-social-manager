@@ -1,0 +1,26 @@
+.access { margin: 0; background: #f4efe2; color: #16140f; font: 1rem/1.55 system-ui, sans-serif; display: grid; min-height: 100svh; place-items: center; }
+.access main { max-width: 25rem; padding: clamp(1.3rem, 5vw, 3rem); margin: 1rem; background: #fffdf6; box-shadow: 0 12px 35px #39280322; }
+.access h1 { line-height: 1.1; letter-spacing: -.04em; }
+.access label, .access button { font-weight: 700; }
+.access input, .access button { box-sizing: border-box; width: 100%; padding: .85rem; background: white; border: 1px solid #16140f; font: inherit; }
+.access button { cursor: pointer; background: #16140f; color: white; }
+.access [role=alert] { color: #af1f1b; }
+.access strong, .trial-bar strong { background: #f7df2e; padding: .25rem .5rem; letter-spacing: -.025em; font-weight: 900; }
+.trial-bar { display: flex; gap: .6rem; padding: .9rem 4%; align-items: center; flex-wrap: wrap; background: var(--paper); border-bottom: 1px solid var(--line); margin-bottom: 1.5rem; }
+.trial-bar form { margin-left: auto; }
+.sample-switch { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; font-weight: 700; margin: 1rem 0; }
+.script-page select { max-width: 100%; min-width: 0; min-height: 44px; font: inherit; padding: .35rem; color: var(--ink); background: var(--card); border: 1px solid var(--ink); border-radius: 4px; }
+.script-page .lk select { font-size: .875rem; font-weight: 700; max-width: 9.5rem; }
+#workspace h2 { font-size: 1.15rem; }
+#workspace .lh { flex-wrap: wrap; }
+#status { min-height: 2rem; margin-bottom: .6rem; }
+.sample-hook { width: 100%; padding: .85rem; text-align: left; background: var(--card); display: grid; gap: .55rem; border: 1px solid var(--line); margin-top: .75rem; font: inherit; cursor: pointer; }
+.sample-hook[aria-pressed=true] { background: var(--cream); border-color: var(--ink); box-shadow: inset 4px 0 var(--yellow); }
+.sample-hook small { color: var(--muted); }
+.sample-hook:hover { border-color: var(--ink); }
+@media (max-width: 680px) {
+  .trial-bar { font-size: .875rem; padding-inline: .65rem; }
+  #workspace .ln { grid-template-columns: 1.5rem 1fr; gap: .35rem; }
+  #workspace .ln .tm { grid-column: 2; grid-row: 1; }
+  #workspace .ln > .say, #workspace .ln .lk { grid-column: 1/-1; grid-row: auto; justify-content: space-between; }
+}

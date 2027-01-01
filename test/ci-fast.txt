@@ -68,6 +68,7 @@ test/claim-match-perf.test.js
 test/claim-match.test.js
 test/claim-meaning.test.js
 test/clip-files.test.js
+test/cloud-trial.test.js
 test/comment-send-retry.test.js
 test/content-list-extras.test.js
 test/content-p0.test.js
