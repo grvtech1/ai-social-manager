@@ -4,6 +4,7 @@
 // news (the days of a launch); a name the news knew before also needs a headline that is a little alike.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { freshDb, settingsFor } from './helpers.js';
 import { insertEvidence } from '../src/research/evidence.js';
 import { heuristicExtract } from '../src/research/extract.js';
@@ -33,13 +34,17 @@ const stories = (db) => db.all("SELECT evidence_ids_json FROM topics WHERE statu
   .map((t) => parseJson(t.evidence_ids_json, []).map((id) => db.get('SELECT title FROM evidence WHERE id = ?', id).title));
 const setup = () => { const db = freshDb('same-product'); return { db, settings: settingsFor(db) }; };
 
+/** Old headlines: a name the news has known for weeks. One alone would be a leak before a launch. */
+const known = (db, ...titles) => titles.forEach((t, i) => article(db, t, daysAgo(60 - i * 7)));
+const OLD_KEYS = ['Budget 2026: Key Takeaways for phone buyers', 'Five Key Features of the new Pixel', 'Key Dates for the spring sale', 'The Key Changes in Windows this month'];
+
 const KEY_WORD = ['What happens when you challenge AI chatbots’ medical advice? Key findings from study',
   'React2Shell Attacker Steals LiteLLM Master Key, Creates Virtual Key With $1 Million Budget',
   'Vivo T6 Lite 5G India Launch Date Announced; Key Specifications, Colour Options Revealed'];
 
 test('a word the news has always used joins nothing: the three "Key" headlines of the live page are three stories', () => {
   const { db, settings } = setup();
-  article(db, 'Budget 2026: Key Takeaways for phone buyers', daysAgo(40));
+  known(db, ...OLD_KEYS);
   run(db, settings, daysAgo(2), KEY_WORD[0]);
   run(db, settings, daysAgo(1), KEY_WORD[1]);
   run(db, settings, NOW, KEY_WORD[2]);
@@ -48,7 +53,7 @@ test('a word the news has always used joins nothing: the three "Key" headlines o
 
 test('a product known for weeks: the same news joins it, other news about it starts its own story', () => {
   const { db, settings } = setup();
-  article(db, 'Docker Desktop gets a faster start on Windows', daysAgo(60));
+  known(db, 'Docker Desktop gets a faster start on Windows', 'Docker raises the price of its team plan', 'How I back up my Docker volumes', 'Docker and Podman compared');
   run(db, settings, daysAgo(2), 'Docker Hub outage breaks builds for hours');
   run(db, settings, daysAgo(1), ['Docker Hub outage is over, builds work again', 'The Register'], 'I replaced Docker with Podman on my home server');
   assert.deepEqual(stories(db), [
@@ -79,7 +84,7 @@ test('a word written small in old headlines is no old name: the product that tak
 
 test('repair: a topic that already holds other news gives it back, the merged topic stands again, and the next run changes nothing', () => {
   const { db, settings } = setup();
-  article(db, 'Budget 2026: Key Takeaways for phone buyers', daysAgo(40));
+  known(db, ...OLD_KEYS);
   const rows = KEY_WORD.map((t, i) => article(db, t, daysAgo(3 - i)));
   // As it stood on the live page: the first topic holds all three articles, the second article's own topic was merged into it.
   upsertTopicsFromEvidence(db, [rows[0]], settings, daysAgo(3));
@@ -98,7 +103,7 @@ test('repair: a topic that already holds other news gives it back, the merged to
 
 test('merge: topics about a product known for weeks become one story only when their headlines are alike', () => {
   const { db, settings } = setup();
-  article(db, 'DoorDash adds a tip reminder', daysAgo(45));
+  known(db, 'DoorDash adds a tip reminder', 'DoorDash tests drones in Ohio', 'DoorDash raises its delivery fee', 'DoorDash opens in Austria');
   const add = (id, title) => {
     const e = article(db, title, daysAgo(1));
     db.run(`INSERT INTO topics (id, title, pillar, series, kind, status, evidence_ids_json, cluster_key, origin, created_at, updated_at) VALUES (?, ?, 'news', 'ai-news', 'time_sensitive', 'candidate', ?, ?, 'research', ?, ?)`,
@@ -113,7 +118,7 @@ test('merge: topics about a product known for weeks become one story only when t
 
 test('a new version of a known product is new: its launch is one story, and news about the old one stays outside', () => {
   const { db, settings } = setup();
-  article(db, 'Google brings Nano Banana 2 to Search', daysAgo(60));
+  known(db, 'Google brings Nano Banana 2 to Search', 'Nano Banana 2 comes to Photos', 'Ten tricks for Nano Banana 2', 'Nano Banana 2 is free for students');
   run(db, settings, daysAgo(1), 'Introducing Nano Banana 3 and a fresh new image experience in Gemini');
   run(db, settings, NOW, ['Google’s Nano Banana 3 can now edit text inside your photos', 'Wired'], ['Ten prompts that still work with Nano Banana 2', 'CNET']);
   assert.deepEqual(stories(db).map((s) => s.length), [2, 1]);
@@ -147,4 +152,74 @@ test('repair: a story still open after two weeks is cleaned too, as it is still 
     rows[0].title, JSON.stringify(rows.map((r) => r.id)), `ev:${rows[0].id}`, daysAgo(20).toISOString(), daysAgo(20).toISOString());
   assert.deepEqual(repairStoryMembers(db, settings, NOW), { moved: 1, topics: 1 });
   assert.deepEqual(stories(db), [[rows[0].title], [rows[1].title]]);
+});
+
+test('a leak weeks before does not make a launch old news: the real launches of October stay one big story each', () => {
+  const at = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
+  const rows = [...at('agent-launches').evidence ?? at('agent-launches'), ...at('model-launches-oct29').evidence].filter((r) => r.published_at);
+  const last = Math.max(...rows.map((r) => Date.parse(r.published_at)));
+  const { db, settings } = setup();
+  const put = (r) => {
+    const record = { source_id: null, url: `https://news.example/${encodeURIComponent(`${r.publisher} ${r.title}`)}`, publisher: r.publisher, title: r.title, summary: r.summary ?? '',
+      published_at: r.published_at, retrieved_at: r.published_at, trust_tier: r.trust_tier ?? 'reputable', is_vendor: Boolean(r.is_vendor) };
+    return insertEvidence(db, record, heuristicExtract(record));
+  };
+  const before = (title, days) => put({ title, publisher: 'The Information', published_at: new Date(last - days * DAY).toISOString() });
+  before('Leak: OpenAI is building Dots, a small helper for your day', 32);
+  before('Google is said to test Gemini 4 Carbon in secret', 32);
+  const stored = [...new Map(rows.map((r) => [`${r.publisher}|${r.title}`, r])).values()].map(put).sort((a, b) => a.published_at.localeCompare(b.published_at));
+  for (const e of stored) upsertTopicsFromEvidence(db, [e], settings, new Date(e.published_at));
+  repairStoryMembers(db, settings, new Date(last));
+  mergeStoryFamilies(db, new Date(last));
+  const big = db.all("SELECT evidence_ids_json FROM topics WHERE status = 'candidate'")
+    .map((t) => storyOf(parseJson(t.evidence_ids_json, []).map((id) => db.get('SELECT * FROM evidence WHERE id = ?', id)))).filter((x) => x.bigStory).map((x) => x.key);
+  assert.ok(big.includes('dots'), `Dots is a big story: ${big}`);
+  assert.ok(big.includes('carbon'), `Carbon is a big story: ${big}`);
+});
+
+test('a product written without a capital ("o5") is a name too', () => {
+  const { db, settings } = setup();
+  run(db, settings, daysAgo(2), 'OpenAI launches o5, its smartest reasoning model yet');
+  run(db, settings, daysAgo(1), ['Why o5 is the first AI model that checks its own homework', 'Wired']);
+  run(db, settings, NOW, ['Hands-on with o5: slower, but right more often', 'TechCrunch']);
+  assert.deepEqual(stories(db).map((s) => s.length), [3]);
+});
+
+test('in a headline with a capital on every word, the words after the name are not part of it', () => {
+  const { db, settings } = setup();
+  for (const n of ['WordPress Plugin Hit By Flaw', 'WordPress Adds A New Editor', 'WordPress Turns Twenty Two']) article(db, n, daysAgo(60));
+  run(db, settings, daysAgo(2), 'WordPress Gets AI Site Builder For Small Shops');
+  run(db, settings, daysAgo(1), 'WordPress Gets Emergency Patch After Attacks');
+  assert.deepEqual(stories(db).map((s) => s.length), [1, 1]);
+});
+
+test('a launch whose first headline leaves out the version is still one story', () => {
+  const { db, settings } = setup();
+  article(db, 'Google brings Zumo Banana 2 to Search', daysAgo(60));
+  run(db, settings, daysAgo(2), 'Google’s Zumo Banana just got a lot better at text');
+  run(db, settings, daysAgo(1), ['Google’s Zumo Banana 3 is better at text in pictures', 'Wired']);
+  run(db, settings, NOW, ['Hands-on: Zumo Banana 3 edits my holiday photos', 'CNET'], ['Zumo Banana 3 arrives for everyone', 'The Hindu']);
+  assert.deepEqual(stories(db).map((s) => s.length), [4]);
+});
+
+test('repair: the story ends with its own newest article, and an article past its days opens no new topic', () => {
+  const { db, settings } = setup();
+  for (let i = 0; i < 3; i += 1) article(db, `Docker tip number ${i} for a faster start`, daysAgo(60 + i));
+  const max = settings.research.newsMaxAgeDays;
+  const rows = [article(db, 'I replaced Docker with Podman on my home server', daysAgo(max - 1)), article(db, 'Docker Hub outage breaks builds for hours', daysAgo(max + 2)),
+    article(db, 'Docker adds a dark theme to its desktop app', daysAgo(1))];
+  db.run(`INSERT INTO topics (id, title, pillar, series, kind, status, evidence_ids_json, cluster_key, origin, expires_at, created_at, updated_at) VALUES ('top_d', ?, 'news', 'ai-news', 'time_sensitive', 'candidate', ?, ?, 'research', ?, ?, ?)`,
+    rows[0].title, JSON.stringify(rows.map((r) => r.id)), `ev:${rows[0].id}`, new Date(NOW.getTime() + (max - 1) * DAY).toISOString(), daysAgo(max - 1).toISOString(), daysAgo(1).toISOString());
+  assert.deepEqual(repairStoryMembers(db, settings, NOW), { moved: 2, topics: 1 });
+  assert.deepEqual(stories(db), [[rows[0].title], [rows[2].title]], 'the old outage is in no open topic');
+  assert.equal(db.get("SELECT expires_at FROM topics WHERE id = 'top_d'").expires_at.slice(0, 16), new Date(NOW.getTime() + DAY).toISOString().slice(0, 16));
+});
+
+test('repair leaves the monthly recap alone: its sources are different news on purpose', () => {
+  const { db, settings } = setup();
+  const rows = ['Google opens an office in Pune', 'A new law for delivery riders', 'Solar panels get cheaper'].map((t) => article(db, t, daysAgo(2)));
+  db.run(`INSERT INTO topics (id, title, pillar, series, kind, status, evidence_ids_json, cluster_key, origin, created_at, updated_at) VALUES ('top_recap', '3 changes that mattered', 'news', 'ai-news', 'time_sensitive', 'candidate', ?, 'recap:2026-12', 'recap', ?, ?)`,
+    JSON.stringify(rows.map((r) => r.id)), daysAgo(1).toISOString(), daysAgo(1).toISOString());
+  assert.deepEqual(repairStoryMembers(db, settings, NOW), { moved: 0, topics: 0 });
+  assert.equal(stories(db)[0].length, 3);
 });

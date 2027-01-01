@@ -132,7 +132,16 @@ export function productOf(title, { publisher = null, known = new Set() } = {}) {
   return candidates.find((c) => known.has(c.key)) ?? candidates[0];
 }
 
-/** The name as a title writes it from `key` on, at most two words longer, lower case: "nano" -> ["nano", "banana", "3"]. Only the key when the title lacks it. */
+// Most long words have a capital, so a capital says nothing about a name ("WordPress Gets AI Site Builder", "Hackers Abuse jsDelivr and Lowe's CDNs").
+const mostlyCapital = (toks) => {
+  const long = toks.filter((t) => t.word.length > 3);
+  return long.filter((t) => capital(t.word)).length >= long.length * 0.75;
+};
+
+/**
+ * The name as a title writes it from `key` on, at most two words longer, lower case: "nano" -> ["nano", "banana", "3"]. In a headline with a
+ * capital on every word it only grows up to a number. Only the key when the title lacks it.
+ */
 function nameFrom(title, key) {
   const toks = tokens(title);
   const head = key.split(' ');
@@ -143,6 +152,7 @@ function nameFrom(title, key) {
     if (name.at(-1).ends || !/^[\p{Lu}\d]/u.test(t.word)) break;
     name.push(t);
   }
+  if (mostlyCapital(toks)) while (name.length > head.length && !/\d/.test(name.at(-1).word)) name.pop();
   return name.map((t) => norm(t.word));
 }
 

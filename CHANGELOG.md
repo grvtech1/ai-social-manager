@@ -7,7 +7,7 @@ The picture tour of the app is in the [README](README.md).
 
 ## 1 Jan 2027, later: one story in Ideas is one piece of news
 
-- **Ideas no longer joins different news by one shared word.** "Key findings", "Master Key" and "Key Specifications" stood in one story, and a script made from it would have had all three as its sources. Two articles about one product are now one story only while the product's name is new in the news, as in the days of a launch, or when their headlines are alike. A new version counts as a new name ("Nano Banana 3"). The next look for new stories also takes the stories apart that are joined wrongly now; nothing you picked, used or removed changes.
+- **Ideas no longer joins different news by one shared word.** "Key findings", "Master Key" and "Key Specifications" stood in one story, and a script made from it would have had all three as its sources. Two articles about one product are now one story only while the product's name is new in the news or suddenly everywhere, as in the days of a launch, or when their headlines are alike. A new version counts as a new name ("Nano Banana 3"). The next look for new stories also takes the stories apart that are joined wrongly now; what you picked or used keeps its sources, and what you removed stays removed.
 - **Fewer false big stories.** "Hackers" and "RAM" had become big stories out of unrelated articles. An image, video or voice model of a big lab now counts as a model launch, and a headline with "Banana" or "bank" is no longer read as a ban.
 - **Settings says how a new video's captions look.** The note "Caption look" on top said "Classic" although every new video starts with Paper strip. It now says the look a new video really gets.
 
