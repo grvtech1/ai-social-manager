@@ -11,7 +11,7 @@ import { jaccard, keywords, newId, nowIso, parseJson } from '../core/util.js';
 import { AppError, invalid } from '../core/errors.js';
 import { inScope, BUSINESS, contentCategory, indiaSignal } from './scope.js';
 import { fetchHnTopStories, hnItemsToFeedItems, populateClusterSignals } from './radar.js';
-import { isStoryKey, productOf, storyOf } from './story.js';
+import { isStoryKey, productOf, sharedName, storyOf } from './story.js';
 import { channelFit, laneToPillar } from './fit.js';
 import { loadSignals } from './signals.js';
 import { applyInsights } from './insight.js';
@@ -83,6 +83,9 @@ export function historyKeywords(db) {
 // A story (one product: Muse, Dots, Claude Duet) gathers its follow-ups for two weeks; a title match, for four days.
 const STORY_DAYS = 14;
 const TITLE_DAYS = 4;
+// How alike two headlines about one product must be when its name is not new (see sameNewsTest); the name they share counts too. Measured on 207 marked
+// live pairs: 0.2 keeps twice as many wrong ones. A wrong one puts other facts into his video, a missed one is only a second card.
+const SAME_NAME_SIMILARITY = 0.25;
 // An unseen big story is kept past its expiry, but not for ever.
 const UNSEEN_BIG_STORY_DAYS = 30;
 
@@ -96,17 +99,50 @@ const storedKey = (t) => {
 /** The story key of an open topic: the one its rescoring stored, else its title's product. */
 const topicKey = (t) => storedKey(t) ?? productOf(t.title)?.key ?? null;
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const nameIn = (key) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRe(key)}(?:$|[^\\p{L}\\p{N}])`, 'giu');
+
+/**
+ * Whether an article that names a story's product is that story's news: ({ key, first, title, other }) => boolean, where `first` is the id of
+ * the story's first article and `title` its headline. One product is not one piece of news (1 Jan 2027: "Key findings", "Master Key" and "Key
+ * Specifications" stood in one story; of 169 live pairs joined by a name alone, 121 were different news). The name alone joins while it is new
+ * in the news, as in the days of a launch ("Nano Banana 3" too, though "Nano" is old: the whole name both headlines write counts); a name the
+ * news knew before ("Docker", "TV", "Hackers") needs a headline that is a little alike.
+ * Reads the stored headlines once, when first asked: make one per run.
+ */
+function sameNewsTest(db) {
+  let stored = null;
+  let when = null; // article id -> when it was stored, in ms
+  const firstWritten = new Map(); // name -> when a headline first wrote it as a name (with a capital), in ms
+  const writtenSince = (name) => {
+    if (!firstWritten.has(name)) {
+      const re = nameIn(name);
+      const e = stored.find((x) => x.small.includes(name) && [...x.title.matchAll(re)].some(([w]) => w !== w.toLowerCase()));
+      firstWritten.set(name, e?.at ?? -Infinity);
+    }
+    return firstWritten.get(name);
+  };
+  return ({ key, first, title, other }) => {
+    if (jaccard(keywords(title), keywords(other)) >= SAME_NAME_SIMILARITY) return true;
+    stored ??= db.all('SELECT id, title, retrieved_at FROM evidence ORDER BY retrieved_at')
+      .map((e) => ({ id: e.id, title: String(e.title ?? ''), small: String(e.title ?? '').toLowerCase(), at: Date.parse(e.retrieved_at) }));
+    when ??= new Map(stored.map((e) => [e.id, e.at]));
+    const began = when.get(first);
+    return began !== undefined && began - writtenSince(sharedName(key, title, other)) <= STORY_DAYS * 86_400_000;
+  };
+}
 
 /**
  * Put new evidence into topics. An article joins the open story about the same product (25 Oct 2026: Muse, Dots and
- * Claude Duet were one topic per article, worded too differently to match), else a topic whose title it matches,
- * else it starts a topic. A follow-up keeps its story alive: the story expires with its newest article.
+ * Claude Duet were one topic per article, worded too differently to match) when it is the same news (sameNewsTest), else a
+ * topic whose title it matches, else it starts a topic. A follow-up keeps its story alive: the story expires with its newest article.
  */
 export function upsertTopicsFromEvidence(db, evidenceRows, settings, now) {
   const since = (days) => new Date(now.getTime() - days * 86_400_000).toISOString();
   const recentTopics = db
     .all("SELECT id, title, evidence_ids_json, demand_json, expires_at, created_at FROM topics WHERE kind = 'time_sensitive' AND status IN ('candidate', 'selected') AND created_at >= ?", since(STORY_DAYS))
     .map((t) => ({ ...t, kw: keywords(t.title), ids: parseJson(t.evidence_ids_json, []), key: topicKey(t) }));
+  const sameNews = sameNewsTest(db);
+  const titlesFrom = since(TITLE_DAYS);
   let created = 0;
   let updated = 0;
   const order = { primary: 0, reputable: 1, community: 2 };
@@ -114,7 +150,10 @@ export function upsertTopicsFromEvidence(db, evidenceRows, settings, now) {
     const kw = keywords(ev.title);
     const known = new Set(recentTopics.map((t) => t.key).filter(Boolean));
     const key = productOf(ev.title, { publisher: ev.publisher, known })?.key ?? null;
-    const match = (key && recentTopics.find((t) => t.key === key)) || recentTopics.find((t) => t.created_at >= since(TITLE_DAYS) && jaccard(kw, t.kw) >= CLUSTER_SIMILARITY);
+    // An article may name two products ("Create images in Search with Nano Banana 3"): every open story it names is asked.
+    const small = String(ev.title ?? '').toLowerCase();
+    const match = recentTopics.find((t) => t.key && small.includes(t.key) && productOf(ev.title, { publisher: ev.publisher, known: new Set([t.key]) })?.key === t.key
+      && sameNews({ key: t.key, first: t.ids[0], title: t.title, other: ev.title })) || recentTopics.find((t) => t.created_at >= titlesFrom && jaccard(kw, t.kw) >= CLUSTER_SIMILARITY);
     if (match) {
       if (!match.ids.includes(ev.id)) {
         match.ids = [...match.ids, ev.id];
@@ -155,12 +194,13 @@ export function upsertTopicsFromEvidence(db, evidenceRows, settings, now) {
 /**
  * Give every open topic back only its own articles (29 Oct 2026: generic story keys, "now" and "system", had pulled 24
  * unrelated articles into one topic, which then outranked Genie 4 and Gemini 4 Carbon). An article belongs to a topic
- * when it started the topic, names the topic's product, or has a title like the topic's (the same tests that let it
- * join). The others leave and are put into topics again: their own story, a matching topic, or a new one. Candidates
+ * when it started the topic, is the same news about the topic's product, or has a title like the topic's (the same tests
+ * that let it join). The others leave and are put into topics again: their own story, a matching topic, or a new one. Candidates
  * only: a topic picked for a video keeps its list. Returns { moved, topics }.
  */
 export function repairStoryMembers(db, settings, now = new Date()) {
-  const open = db.all("SELECT * FROM topics WHERE kind = 'time_sensitive' AND status = 'candidate' AND created_at >= ?", new Date(now.getTime() - STORY_DAYS * 86_400_000).toISOString());
+  const open = db.all("SELECT * FROM topics WHERE kind = 'time_sensitive' AND status = 'candidate'");
+  const sameNews = sameNewsTest(db);
   const loose = [];
   let topics = 0;
   for (const t of open) {
@@ -168,11 +208,10 @@ export function repairStoryMembers(db, settings, now = new Date()) {
     if (ids.length < 2) continue;
     const founder = String(t.cluster_key ?? '').startsWith('ev:') ? t.cluster_key.slice(3) : ids[0];
     const keys = [...new Set([productOf(t.title)?.key, storedKey(t)].filter(Boolean))];
-    const named = keys.map((k) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRe(k)}(?:$|[^\\p{L}\\p{N}])`, 'iu'));
     const kw = keywords(t.title);
+    const names = (e, k) => productOf(e.title, { publisher: e.publisher, known: new Set([k]) })?.key === k || String(e.title ?? '').search(nameIn(k)) >= 0;
     const belongs = (e) => e.id === founder
-      || keys.some((k) => productOf(e.title, { publisher: e.publisher, known: new Set([k]) })?.key === k)
-      || named.some((re) => re.test(String(e.title ?? '')))
+      || keys.some((k) => names(e, k) && sameNews({ key: k, first: founder, title: t.title, other: e.title }))
       || jaccard(keywords(e.title), kw) >= CLUSTER_SIMILARITY;
     const evidence = evidenceByIds(db, ids);
     const leave = evidence.filter((e) => !belongs(e));
@@ -188,7 +227,7 @@ export function repairStoryMembers(db, settings, now = new Date()) {
 }
 
 /**
- * Merge open topics about one product into one story (the live database had ~25 Muse topics, one per article): the
+ * Merge open topics with the same news about one product into one story (the live database had ~25 Muse topics, one per article): the
  * topic already picked for a video, else the one with the most articles, keeps them all; the others become 'merged'
  * (demand_json.mergedInto). Returns how many were merged.
  */
@@ -201,11 +240,12 @@ export function mergeStoryFamilies(db, now = new Date()) {
     const key = storyOf(evidence.length ? evidence : [{ title: t.title }]).key;
     if (key) byKey.set(key, [...(byKey.get(key) ?? []), { ...t, ids }]);
   }
+  const sameNews = sameNewsTest(db);
   let merged = 0;
-  for (const group of byKey.values()) {
+  for (const [key, group] of byKey) {
     if (group.length < 2) continue;
     const [keeper, ...rest] = [...group].sort((a, b) => (b.status === 'selected') - (a.status === 'selected') || b.ids.length - a.ids.length || a.created_at.localeCompare(b.created_at));
-    const others = rest.filter((t) => t.status === 'candidate');
+    const others = rest.filter((t) => t.status === 'candidate' && sameNews({ key, first: keeper.ids[0], title: keeper.title, other: t.title }));
     if (!others.length) continue;
     const ids = [...new Set([...keeper.ids, ...others.flatMap((t) => t.ids)])];
     const expires = [keeper.expires_at, ...others.map((t) => t.expires_at)].filter(Boolean).sort().at(-1) ?? null;

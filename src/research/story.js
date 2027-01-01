@@ -132,9 +132,31 @@ export function productOf(title, { publisher = null, known = new Set() } = {}) {
   return candidates.find((c) => known.has(c.key)) ?? candidates[0];
 }
 
+/** The name as a title writes it from `key` on, at most two words longer, lower case: "nano" -> ["nano", "banana", "3"]. Only the key when the title lacks it. */
+function nameFrom(title, key) {
+  const toks = tokens(title);
+  const head = key.split(' ');
+  const at = toks.findIndex((_, i) => head.every((w, j) => toks[i + j] && norm(toks[i + j].word) === w));
+  if (at < 0) return head;
+  const name = toks.slice(at, at + head.length);
+  for (const t of toks.slice(at + head.length, at + head.length + 2)) {
+    if (name.at(-1).ends || !/^[\p{Lu}\d]/u.test(t.word)) break;
+    name.push(t);
+  }
+  return name.map((t) => norm(t.word));
+}
+
+/** The name two titles share, as long as both write it: "nano banana 3" for two articles about that model, "key" for "Key findings" and "Key Specifications". */
+export function sharedName(key, a, b) {
+  const other = nameFrom(b, key);
+  const words = nameFrom(a, key);
+  const end = words.findIndex((w, i) => w !== other[i]);
+  return (end < 0 ? words : words.slice(0, end)).join(' ') || key;
+}
+
 // What happened, in this article: the sub-event of its story. The first that fits, in this order.
 const EVENTS = [
-  ['incident', /\b(?:paus(?:es|ed|ing)|privacy|leak\w*|expos\w*|breach\w*|bugs?|outage|lawsuit|sued|bans?|banned|recall\w*|backlash|investigat\w*|found .{0,30}\b(?:chats|data)\b)/i],
+  ['incident', /\b(?:paus(?:es|ed|ing)|privacy|leak\w*|expos\w*|breach\w*|bugs?|outages?|lawsuits?|sued|ban(?:s|ned|ning)?|recall\w*|backlash|investigat\w*|found .{0,30}\b(?:chats|data))\b/i],
   ['milestone', /\b(?:\d[\d,.]*\s*(?:million|m|crore|lakh|k|billion)\b.{0,20}\b(?:downloads|users|installs|signups)|downloads|crosses|tops \d|hits \d)/i],
   ['availability', /\b(?:india|not available|isn['’]t available|unavailable|expands? to|arrives in|now available in|coming to)\b/i],
   ['model', /\b(?:models?|open-weight|weights|llms?|benchmarks?|multimodal|parameters)\b/i],
@@ -157,7 +179,7 @@ const LANES = ['personal AI agents', 'AI models'];
 // The labs whose new AI models are big news for his viewers, and headlines that are about a model (not a phone "model").
 const AI_LABS = new Set(['Google', 'Google DeepMind', 'OpenAI', 'Anthropic', 'Meta', 'xAI', 'DeepSeek', 'Mistral', 'Alibaba', 'Microsoft',
   'NVIDIA', 'Moonshot', 'ByteDance', 'Baidu', 'Cohere']);
-const MODEL_NEWS = /\b(?:ai|frontier|foundation|reasoning|language|world|open[- ]weights?|multimodal|coding|smartest|strongest|flagship|next[- ]gen\w*)\s+(?:ai\s+)?models?\b|\bllms?\b/i;
+const MODEL_NEWS = /\b(?:ai|frontier|foundation|reasoning|language|image|video|voice|speech|audio|world|open[- ]weights?|multimodal|coding|smartest|strongest|flagship|next[- ]gen\w*)\s+(?:ai\s+)?models?\b|\bllms?\b/i;
 // The verbs of a launch ("new" alone is not one: "the new model tops a leaderboard").
 const LAUNCH_VERB = /\b(?:launch(?:es|ed)?|unveil\w*|introduc\w*|debut\w*|announc\w*|releas\w*|rolls? out)\b/i;
 
