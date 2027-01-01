@@ -25,10 +25,12 @@ test('addVersion is the only code that writes a version, and it has the carry ho
   assert.ok(at('saveEffectsCarry(') < at("db.audit(actor, 'content.version'"), 'saved before the transaction ends');
 });
 
-test('every one of the 30 callers uses that addVersion (imported from store.js); none has its own copy', () => {
+test('every one of the 32 callers uses that addVersion (imported from store.js); none has its own copy', () => {
   const callers = sources.filter((s) => s.file !== 'content/store.js' && /\baddVersion\(/.test(s.text));
   assert.ok(callers.length >= 17, `${callers.length} files call addVersion`);
-  assert.equal(callers.reduce((n, s) => n + (s.text.match(/\baddVersion\(/g) ?? []).length, 0), 30, 'a new caller is covered too; update this number when one is added');
+  const count = (s) => (s.text.match(/\baddVersion\(/g) ?? []).length;
+  assert.equal(callers.reduce((n, s) => n + count(s), 0), 32, 'a new caller is covered too; update this number when one is added');
+  assert.equal(count(sources.find((s) => s.file === 'cloud/workspace.js')), 2, 'the trial seeds samples and saves edits through the same store');
   // A caller may get addVersion injected (appMods) instead of importing it: then the file that builds
   // appMods must import the real one from store.js and hand that same function in.
   const INJECTED = { 'riso/file/import-finished.js': 'jobs/handlers.js' };
