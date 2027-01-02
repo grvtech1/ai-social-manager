@@ -1,7 +1,7 @@
 // Cloud is a different process. A platform port, proxy header or laptop setting
 // must never switch a running server between trust boundaries.
 export function startMode(env) {
-  if (!env.ASM_CLOUD_MODE && (env.ASM_TRIAL_KEY_SHA256 || env.ASM_PUBLIC_ORIGIN)) {
+  if (!env.ASM_CLOUD_MODE && (env.ASM_TRIAL_KEY_SHA256 || env.ASM_PUBLIC_ORIGIN || env.ASM_WORKER_SHA256)) {
     throw new Error('Cloud settings require ASM_CLOUD_MODE=trial.');
   }
   const mode = env.ASM_CLOUD_MODE || 'local';
@@ -26,5 +26,8 @@ export function trialConfig(env) {
   if (!/^[a-f0-9]{64}$/.test(hash)) {
     throw new Error('Set ASM_TRIAL_KEY_SHA256 using node scripts/cloud-trial-key.mjs.');
   }
-  return Object.freeze({ host: '0.0.0.0', port: Number(env.PORT), origin, domain: name.hostname, hash });
+  const workerHash = env.ASM_WORKER_SHA256;
+  if (workerHash !== undefined && (!/^[a-f0-9]{64}$/.test(workerHash) || workerHash === hash))
+    throw new Error('ASM_WORKER_SHA256 must be a separate worker verifier.');
+  return Object.freeze({ host: '0.0.0.0', port: Number(env.PORT), origin, domain: name.hostname, hash, workerHash });
 }

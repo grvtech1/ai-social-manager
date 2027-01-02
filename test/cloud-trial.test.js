@@ -5,6 +5,9 @@ import { randomBytes, createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { startMode, trialConfig } from '../src/cloud/config.js';
 import { trialServer, startTrial } from '../src/cloud/trial.js';
+import { previewInputs } from '../src/cloud/render-preview.js';
+import { sampleWorkspace } from '../src/cloud/workspace.js';
+import { previewClient } from '../src/cloud/preview-client.js';
 
 const host = 'studio.example.test';
 const origin = `https://${host}`;
@@ -34,9 +37,9 @@ test('PORT alone never opens the dashboard. Trial settings fail closed', () => {
   }
 });
 
-async function fixture(t) {
+async function fixture(t, extra = {}) {
   let now = 0;
-  const server = trialServer(trialConfig(env), () => now);
+  const server = trialServer(trialConfig({...env,...extra}), () => now);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => { server.close(); server.closeAllConnections(); });
@@ -68,6 +71,97 @@ async function fixture(t) {
   };
   return { call, login, advance: (ms) => { now += ms; } };
 }
+
+test('hybrid: a separate worker claims one exact draft, no text or path, stale writes and late results refused', async t => {
+  const token = randomBytes(32).toString('base64url');
+  const workerHash = createHash('sha256').update(token).digest('hex');
+  assert.throws(()=>trialConfig({...env,ASM_WORKER_SHA256:digest}));
+  const {call,login,advance} = await fixture(t,{ASM_WORKER_SHA256:workerHash});
+  const {auth,write}=await login();
+  const agent = {...edge,origin,authorization:'Bearer '+token,'content-type':'application/json'};
+  const request=async(path,headers,body,expected=200)=>{
+    const r=await call(path,headers,body?'POST':'GET',body?JSON.stringify(body):'');
+    assert.equal(r.status,expected,path+' '+(r.status===expected?'':r.text.slice(0,150)));
+    return JSON.parse(r.text).data;
+  };
+  const work=(body,status)=>request('/worker',agent,body,status);
+  const address='https://sample.kuberns.cloud';
+  const client=previewClient(address,token,async(url,options)=>{
+    assert.equal(url,address+'/worker');
+    assert.equal(options.redirect,'error');
+    assert.equal(options.method,'POST');
+    assert.deepEqual(Object.keys(options.headers).sort(),['Authorization','Content-Type','Origin']);
+    const result=await call('/worker',{...options.headers,origin,host,'x-forwarded-proto':'https'},'POST',options.body);
+    return new Response(result.text,{status:result.status,headers:result.headers});
+  });
+  const poll={action:'poll'};
+  await request('/worker',write,poll,401);
+  await work({action:'poll',path:'file'},422);
+  await work({action:'poll',extra:'x'.repeat(512)},413);
+  await request('/worker',{...agent,'content-type':'text/plain'},poll,415);
+  await request('/worker',{...agent,authorization:'Bearer '+key},poll,401);
+  await request('/api/content',agent,null,401);
+  const items=await request('/api/content',auth);
+  const base='/api/content/'+items[0].id;
+  const endpoint=base+'/preview';
+  const status=()=>request(endpoint,auth);
+  const first=await status();
+  await request(endpoint,write,first,409);
+  assert.equal(await client.poll(),null);
+  const draft=await request(base+'/editor',auth);
+  await request(base+'/editor/command',write,{rev:draft.rev,command:{type:'asset.relink'}},422);
+  const edited=await request(base+'/editor/command',write,{rev:draft.rev,command:{type:'captions.set',style:'kinetic'}});
+  await request(endpoint,write,first,409);
+  const enqueue=async()=>request(endpoint,write,{revision:(await status()).revision},202);
+  await enqueue();
+  await enqueue();
+  const claimed=await client.poll();
+  const isolated=sampleWorkspace();
+  t.after(()=>isolated.close());
+  const input=previewInputs(isolated,claimed);
+  assert.equal(input.settings.production.voice.provider,'sapi');
+  assert.equal(input.packageHint.editSettings.captions.style,'kinetic');
+  assert.equal(input.packageHint.recommendedHook,claimed.hook);
+  for(const extra of [{sample:3},{fingerprint:'0'.repeat(64)},{path:'file'},{url:'https://example.test'},{voice:'provider'},
+    {captions:{cues:[]}},{captions:{lines:[]}},{sfx:{path:'file'}},{mix:{voiceDb:300}}])
+    assert.throws(()=>previewInputs(isolated,{...claimed,...extra}));
+  assert.equal(claimed.captions.style,'kinetic');
+  assert.ok(Object.keys(claimed).every(k=>['lease','sample','fingerprint','hook','style','captions','sfx','mix'].includes(k)));
+  assert.equal(await work(poll),null);
+  await work({lease:'wrong',action:'saved'},409);
+  await client.pulse(claimed.lease);
+  await client.complete(claimed.lease,true);
+  assert.equal((await status()).state,'saved');
+  assert.equal((await status()).online,false);
+  await work(poll);
+  await request(base+'/editor/undo',write,{rev:edited.rev});
+  assert.equal((await status()).stale,true);
+  await enqueue();
+  const next=await work(poll);
+  advance(901000);
+  await work({lease:next.lease,action:'saved'},409);
+  assert.equal((await status()).state,'expired');
+  await work(poll);
+  await enqueue();
+  const v=await request(base+'/looks?hooks=answers',auth);
+  const h=v.hooks.find(h=>!h.chosen);
+  await request(base+'/hooks/choose',write,{index:h.index,text:h.text,versionId:v.versionId});
+  assert.equal(await work(poll),null);
+  assert.equal((await status()).state,'changed');
+  for (const path of ['/api/shutdown','/api/secrets','/api/phone',base+'/publish',base+'/editor/apply','/files/uploads/real'])
+    await request(path,write,{},404);
+});
+
+test('worker client keeps its credential on the exact HTTPS origin and rejects redirects and oversized or invalid replies', async () => {
+  const token=randomBytes(32).toString('base64url');
+  const address='https://sample.kuberns.cloud';
+  for (const bad of ['http://sample.kuberns.cloud',address+'/',address+':8443','https://sample.kuberns.cloud.example.test'])
+    assert.throws(()=>previewClient(bad,token));
+  const reply=(body,status=200)=>new Response(body,{status,headers:{'content-type':'application/json'}});
+  const body=(data)=>JSON.stringify({ok:true,data});
+  for (const response of [reply('',302),reply('x'.repeat(4097)),reply(body({sample:0,command:'echo'}))])
+    await assert.rejects(previewClient(address,token,async()=>response).poll());
+});
 
 test('a probe needs no cookie, login needs a trusted host and HTTPS, APIs never accept local credentials', async (t) => {
   const { call } = await fixture(t);

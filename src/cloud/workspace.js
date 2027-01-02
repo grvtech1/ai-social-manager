@@ -1,6 +1,5 @@
 // Only built-in examples, in one throw-away SQLite database. No laptop API registry.
 import { openDatabase } from '../db/database.js';
-import { readJsonConfig } from '../config.js';
 import { getSettings } from '../core/settings.js';
 import { conflict, invalid } from '../core/errors.js';
 import { packageFromIdea } from '../scripting/template.js';
@@ -8,6 +7,9 @@ import { createContentItem, addVersion, currentVersion, listContent } from '../c
 import { chooseHook } from '../content/hook-choice.js';
 import { createRouter, ok, readJson } from '../web/http.js';
 import { registerLooks } from '../web/api-looks.js';
+import { previewQueue } from './preview-queue.js';
+import { getEditorDraft } from '../content/edit-drafts.js';
+import { bundledSamples, sampleFingerprint } from './preview-spec.js';
 
 // Declared separately from registration so adding a laptop route never publishes it.
 const allowed = new Set([
@@ -18,20 +20,30 @@ const allowed = new Set([
   'POST /api/content/:id/hooks/choose',
 ]);
 
-export function sampleWorkspace() {
+export function sampleWorkspace(workerHash, now = Date.now) {
   const db = openDatabase(':memory:');
   const settings = getSettings(db);
-  const samples = new Set();
-  for (const idea of readJsonConfig('idea-bank.json').ideas.slice(0, 3)) {
+  const samples = new Map();
+  const ideas = bundledSamples();
+  for (const idea of ideas) {
     const pkg = packageFromIdea(idea, settings);
     const item = createContentItem(db, {
       title: idea.title, series: idea.series, pillar: idea.pillar, language: pkg.language, sample: true,
     });
     addVersion(db, item.id, pkg, { createdBy: 'template' });
-    samples.add(item.id);
+    samples.set(item.id, samples.size);
   }
   const router = createRouter();
-  router.get('/api/content', (req, res) => ok(res, listContent(db).map(({ id, title, sample }) => ({ id, title, sample }))));
+  const previews = workerHash && previewQueue(workerHash, now, (id) => {
+    const v = currentVersion(db, id);
+    const draft = getEditorDraft(db,id);
+    const pkg = draft.project.package;
+    const { captions, mix, sfx } = pkg.editSettings ?? {};
+    const sample = samples.get(id);
+    return { sample, fingerprint:sampleFingerprint(ideas[sample]), hook:v.package.recommendedHook, version:v.id+'.'+draft.rev,
+      stale:draft.stale, style:pkg.cardStyle, captions, mix, sfx };
+  });
+  router.get('/api/content', (req, res) => ok(res, workerHash ? listContent(db) : listContent(db).map(({ id, title, sample }) => ({ id, title, sample }))));
   registerLooks(router, { db, getSettings: () => settings });
   // Same opening and caption change as Studio. Do not use chooseHookVersion here:
   // that laptop operation can also start a render.
@@ -48,6 +60,7 @@ export function sampleWorkspace() {
     ok(res, { versionId: saved.id });
   });
   return {
+    db, samples, previews,
     match(method, pathname) {
       const route = router.match(method, pathname);
       if (!route || !allowed.has(method + ' ' + route.pattern)) return null;

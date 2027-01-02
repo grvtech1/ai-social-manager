@@ -79,6 +79,37 @@ describes automatic port assignment and runtime selection.
 5. Stop the trial when finished. To roll back, keep it stopped and remove its
    trial settings. Keep the laptop app running as usual.
 
+## Connect a Windows preview worker
+
+Set `ASM_WORKER_SHA256` on Kuberns to the SHA-256 verifier of a second random
+256-bit code. Use a different code from browser sign-in. Generate the pair
+with `node scripts/cloud-trial-key.mjs` in a private terminal and use only the
+digest from its last line. Store the worker code in the owner's password manager
+and load it into `ASM_PREVIEW_TOKEN` in the worker process only. Set
+`ASM_PREVIEW_ORIGIN` to the exact public HTTPS origin and run
+`node scripts/hybrid-preview.mjs` on the laptop using the same tested commit.
+The worker exits after one job or two hours. It needs FFmpeg, FFprobe, Windows
+speech synthesis and the app's usual minimum of 3 GB free on the output drive.
+
+On the trial home screen open **Edit & preview**, choose the card style, captions
+and sound effects, then press **Render on laptop** once the laptop is connected.
+The worker saves a 540 × 960 MP4 in a new session folder under
+`AI-PopUp-Previews` in the user's home folder. It uses the bundled English scripts
+and a synthetic Windows voice. The file stays on the laptop. Visual planning,
+including Paper drawing and 3D selections, is separate from this card preview.
+Calendar, Carousel and Results initially show empty trial data.
+
+The worker contacts one origin over HTTPS. One lease covers one exact draft
+revision. Worker requests carry a separate credential and accept no browser
+session. A lost or expired job is never reissued automatically. If the browser
+reports a lost connection, check the laptop before requesting another preview.
+Removing `ASM_WORKER_SHA256` and redeploying restores the script planner.
+
+Running production on Kuberns requires persistent project storage, user access
+controls, file permissions and a reviewed way to pair projects with laptop files.
+Publishing needs its own account and approval flow. Trial data, including any
+queued job, disappears when the process exits. Use the local app for real work.
+
 For 502, check pause status, startup logs, actual Node version, command and port
 before retrying. For 403, check the exact domain and proxy headers. A 401 after
 a restart needs a fresh login. Do not weaken the laptop's loopback guard or the

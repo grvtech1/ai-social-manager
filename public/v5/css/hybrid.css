@@ -1,0 +1,18 @@
+#connection,#top nav,.bridge .controls { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+#connection,#top { padding:10px 4%; background:var(--paper); height:auto; position:static; }
+#connection { font-size:14px; }
+#connection b { background:var(--yellow); padding:4px 9px; }
+#connection form { margin-left:auto; }
+#top nav [aria-current=page] { background:var(--ink);color:white; }
+.bridge { width:min(1100px,92%); margin:36px auto; overflow-wrap:anywhere; }
+.bridge h1 { font-size:clamp(24px,4vw,42px); line-height:1.12; margin:16px 0; }
+.bridge p { max-width:65ch; margin:15px 0; }
+.bridge .projects { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:18px;margin-top:28px; }
+.bridge article,.bridge .controls { background:var(--card);padding:20px;border:1px solid var(--line);border-radius:12px; }
+.bridge article h2 { margin:14px 0 24px;line-height:1.15; }
+.bridge article a { margin:4px 0; }
+.bridge label { display:grid;gap:6px;font-weight:700; }
+.bridge select { font:inherit;padding:10px;background:white;color:var(--ink); }
+.bridge .controls { gap:18px;align-items:end; }
+/* A sample has no personal voice, free-form AI or line text transport. */
+.script-page .le-open, .script-page .ask, .script-page [data-le], .script-page .le-note { display:none; }

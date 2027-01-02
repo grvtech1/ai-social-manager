@@ -25,11 +25,11 @@ const formField = async (req, name) => {
   return fields.size === 1 ? fields.get(name) : null;
 };
 
-export function loginPage(res, message = '', status = 200) {
+export function loginPage(res, message = '', status = 200, hybrid = false) {
   send(res, status, `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>AI PopUp · Sign in</title>
 <link rel="icon" href="data:,"><link rel="stylesheet" href="/trial.css"></head>
-<body class="access"><main><strong>AI PopUp</strong><h1>Try the script planner</h1>
+<body class="access"><main><strong>AI PopUp</strong><h1>${hybrid ? 'Open the cloud workspace' : 'Try the script planner'}</h1>
 <p>Sample projects only. Your recordings and accounts stay on your computer.</p>
 <form action="/login" method="post">
 <label for="key">Private trial code</label>
@@ -38,7 +38,7 @@ export function loginPage(res, message = '', status = 200) {
   { 'Content-Type': 'text/html; charset=utf-8', 'Referrer-Policy': 'same-origin' });
 }
 
-export function trialAccess({ hash }, now) {
+export function trialAccess({ hash, workerHash }, now) {
   const sessions = new Map();
   const attempts = []; // One small trial. Do not key a limit by an untrusted forwarding header.
   return {
@@ -46,12 +46,12 @@ export function trialAccess({ hash }, now) {
       while (attempts.length && attempts[0] <= now() - 60_000) attempts.shift();
       if (attempts.length >= 8) {
         res.setHeader('Retry-After', '60');
-        return loginPage(res, 'Please try again in a minute.', 429);
+        return loginPage(res, 'Please try again in a minute.', 429, Boolean(workerHash));
       }
       attempts.push(now());
       const key = await formField(req, 'key');
       if (!key || !/^[\w-]{43}$/.test(key) || !safeEqual(createHash('sha256').update(key).digest('hex'), hash)) {
-        return loginPage(res, 'Check your code and try again.', 401);
+        return loginPage(res, 'Check your code and try again.', 401, Boolean(workerHash));
       }
       if (sessions.size >= 8) sessions.delete(sessions.keys().next().value);
       const token = opaque();
