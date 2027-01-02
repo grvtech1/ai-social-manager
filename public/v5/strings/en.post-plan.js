@@ -20,6 +20,14 @@ export const PLAN = Object.freeze({
   lineChanged: 'The sentence above the button changed while the page was open. Read it again, then press the button.',
   noWhere: 'No platform is on',
   fbWaits: 'Facebook needs one more step from you',
+  ytWaits: 'YouTube needs an answer from you',
+  // The title or the file is on YouTube already (src/publishing/youtube-duplicate.js), said before he plans it.
+  repeat: Object.freeze({
+    title: 'A video with this YouTube title went out on {day}. Change the title under Caption, or send this one too.',
+    file: 'This video file went out on YouTube on {day}. Leave YouTube off, or send it there again.',
+    send: 'Send it to YouTube too',
+    sure: 'It goes out too. The one from {day} stays on YouTube until you hide it there.',
+  }),
   now: 'Now, when you press the button',
   noTime: 'No time picked yet',
   cover: 'Cover {n} of {total}',

@@ -4,14 +4,14 @@ import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { afterPost } from '../../strings/en.after-post.js';
 import { postExtra } from '../../strings/en.post-extra.js';
-import { buttonsOf } from './after-post.model.js';
+import { buttonsOf, SENDS_AGAIN } from './after-post.model.js';
 import { waitsForLimit } from './states.model.js';
 import { CHECK_POST } from '../../strings/en.check-post.js';
 
 const A = afterPost;
 const NAME = STRINGS.post.platform;
 // Try again asks too, after a lost answer (the page cannot tell if the first try arrived): the same question as Send it again.
-const ASK = Object.freeze({ sendAgain: A.sendAgain, tryAgain: A.sendAgain, postedMyself: A.postedMyself, notMine: A.notMine, cancelPost: A.cancelPost });
+const ASK = Object.freeze({ sendAgain: A.sendAgain, tryAgain: A.sendAgain, sendNew: A.sendNew, postedMyself: A.postedMyself, notMine: A.notMine, cancelPost: A.cancelPost });
 
 const same = (state, a) => Boolean(state.action) && state.action.kind === a.kind && (state.action.key ?? '') === (a.key ?? '');
 
@@ -33,7 +33,8 @@ function button(a, { state, phone, limited }, label = A.labels[a.kind], main = f
 }
 
 /**
- * A failed post: one button first (Connect again when signing in is the cause, else Try again), the others under "More".
+ * A failed post: one button first (Connect again when signing in is the cause, else Try again), the others under "More". The app stopped a
+ * repeat: the old video can be opened beside it.
  * More stays open while he has it open, and while one of its buttons is asking or working.
  */
 function failedButtons(entry, after) {
@@ -41,13 +42,14 @@ function failedButtons(entry, after) {
   const connect = entry.why.connect;
   const { hand, fix, wait } = entry.why;
   // One button, the way that works: connect, upload it himself, change what was refused, or send it again.
-  const lead = connect || fix || waitsForLimit(entry.why) ? null : (hand ? list.find((a) => a.kind === 'postedMyself') : list[0]?.kind === 'tryAgain' ? list[0] : null) ?? null;
+  const lead = connect || fix || waitsForLimit(entry.why) ? null : (hand ? list.find((a) => a.kind === 'postedMyself') : SENDS_AGAIN.includes(list[0]?.kind) ? list[0] : null) ?? null;
   const rest = list.filter((a) => a !== lead);
-  const busy = after.state.action?.key === entry.key && Boolean(after.state.step || after.state.busy || after.state.error);
+  const busy = rest.some((a) => same(after.state, a)) && Boolean(after.state.step || after.state.busy || after.state.error);
   const open = busy || Boolean(after.moreOpen?.includes(entry.key));
   const first = connect ? html`<a class="btn sm k pa-btn" href="#/settings/accounts">${connect}</a>` : fix ? fixButton(entry, fix, after.contentId) : lead ? button(lead, after, A.labels[lead.kind], hand || !wait) : '';
   const others = rest.length ? html`<details class="pa-more" data-key="${entry.key}"${open ? html` open` : ''}><summary>${CHECK_POST.fail.more}</summary><div class="pa">${rest.map((a) => button(a, after))}</div></details>` : '';
-  return first || others ? html`<div class="pa">${first}${others}</div>` : '';
+  const old = entry.why.link ? html`<a class="btn sm pa-btn" href="${entry.why.link}" target="_blank" rel="noopener noreferrer">${CHECK_POST.fail.repeat.open}</a>` : '';
+  return first || others ? html`<div class="pa">${first}${old}${others}</div>` : '';
 }
 
 /** The change that is still possible: the Caption row, the tags under "Before it goes out", or Edit. */

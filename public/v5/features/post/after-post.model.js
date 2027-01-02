@@ -19,6 +19,9 @@ const FOLDER_MAX = 80;
  */
 export const PHONE_LIMITED = Object.freeze([]);
 
+/** The buttons that send a failed post once more: as it is, or as a new video beside the one on YouTube that it repeats (states.model.js asNew). */
+export const SENDS_AGAIN = Object.freeze(['tryAgain', 'sendNew']);
+
 const act = (kind, row) => Object.freeze({ kind, postId: row.id, key: row.platform, at: row.scheduled_at ?? null });
 const result = (primary, secondary = null, exportToo = false) => Object.freeze({ primary, secondary, more: NONE.more, exportToo });
 

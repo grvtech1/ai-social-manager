@@ -124,7 +124,8 @@ export function registerGrowth(router, ctx) {
     let at = null;
     if (b.date && b.time) at = zonedTimeToUtc(b.date, b.time, s.publishing.timezone).toISOString();
     // An Instagram Trial Reel (non-followers first): MANUAL or SS_PERFORMANCE, checked by schedulePublishing.
-    const options = b.instagramTrial ? { instagram: { trial: String(b.instagramTrial) } } : {};
+    // youtubeRepeatOk: he was told that the title or the file is on YouTube already, and wants it there all the same.
+    const options = { ...(b.instagramTrial ? { instagram: { trial: String(b.instagramTrial) } } : {}), ...(b.youtubeRepeatOk === true ? { youtube: { repeatOk: true } } : {}) };
     ok(res, { postIds: schedulePublishing(db, s, id, { platforms: b.platforms ?? getItem(db, id).targetPlatforms, at, mode: 'publish', actor: 'owner', options, expectedApprovalId: b.expectedApprovalId }) }, 201);
   });
   router.post('/api/content/:id/manual-post', async (req, res, { id }) => {
@@ -154,7 +155,10 @@ export function registerGrowth(router, ctx) {
   // Check-ins (24 h, 72 h, 7 days) still waiting for numbers, and the numbers you type in.
   router.get('/api/analytics/due', (req, res) => ok(res, numbersDue(db, getSettings())));
   router.post('/api/posts/:id/numbers', async (req, res, { id }) => ok(res, recordNumbers(db, id, await readJson(req)), 201));
-  router.post('/api/posts/:id/retry', (req, res, { id }) => ok(res, retryPost(db, id, { settings: getSettings(), actor: req.viaPhone ? 'phone' : 'owner' })));
+  router.post('/api/posts/:id/retry', async (req, res, { id }) => {
+    const repeatOk = (await readJson(req, 1_000))?.youtubeRepeatOk === true; // "Send it as a new video"
+    ok(res, retryPost(db, id, { settings: getSettings(), actor: req.viaPhone ? 'phone' : 'owner', repeatOk }));
+  });
   router.post('/api/posts/:id/cancel', async (req, res, { id }) => {
     // notOnAccount: his confirmed "it is not on my account" for a post waiting for his check (see cancelPost).
     const body = await readJson(req, 10_000);

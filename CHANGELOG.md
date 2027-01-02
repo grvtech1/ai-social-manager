@@ -5,6 +5,14 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 2 Jan 2027, later: a repaired film can go to YouTube
+
+- **A repeat on YouTube is said before you plan it, and has a way on.** The app never sends YouTube two videos with the same YouTube title, or the same file, within 30 days: the second one gets almost no views. A repaired film was stopped by this as well, and its row said "Press Try again to send it now", which was stopped again every time. Now Where says it while you plan ("A video with this YouTube title went out on 1 Jan. Change the title under Caption, or send this one too"), and one press sends it all the same.
+- **The row of a post that was stopped says why and leads on.** It names what is the same and the day, opens the old video, and "Send it as a new video" asks once and then sends it. The old video stays on YouTube until you hide it in YouTube Studio; the app never touches it. Your yes is for the videos that are there when you give it: if one more goes out with that title after that, the app asks again.
+- While the app asks about the first button of a post that failed, the list under More stays shut.
+
+---
+
 ## 2 Jan 2027: a new film stands first
 
 - **"Needs you" starts with the newest.** Since 27 December every failure stood above everything else, however old it was. A film that came in last night was number 11 of 26 on My videos, a small grey line, and on Home it was not shown at all. Now the newest is first on both screens: the new film has the black button on My videos and is the card on Home. A post or a video that stops after that stands above it, by the day it stopped. Drafts go by the day they last changed too; an idea whose script could not be written keeps its day.

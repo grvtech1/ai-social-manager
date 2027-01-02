@@ -116,7 +116,7 @@ test('item 4: no two buttons on the screen read the same when they do different 
   assert.equal(repeatLabel('sendAgain'), 'Post it again');
   const row = new Set(Object.values(afterPost.labels));
   for (const kind of Object.keys(afterPost.repeatLabels)) assert.ok(!row.has(afterPost.repeatLabels[kind]), `${kind}: the repeat button is not named like a row button`);
-  assert.deepEqual(Object.keys(afterPost.repeatLabels).sort(), ['cancelPost', 'changeTime', 'checkPlatform', 'chooseTime', 'export', 'notMine', 'postedMyself', 'sendAgain', 'tryAgain']);
+  assert.deepEqual(Object.keys(afterPost.repeatLabels).sort(), ['cancelPost', 'changeTime', 'checkPlatform', 'chooseTime', 'export', 'notMine', 'postedMyself', 'sendAgain', 'sendNew', 'tryAgain']);
 });
 
 test('item 7: after a change that could not be read back, the old buttons are off, and Try again where offered stays on', () => {
@@ -158,7 +158,7 @@ test('the new strings are plain English: no Hinglish word, no path, no tool name
   assert.doesNotMatch(words, /\b(abhi|karo|nahi|kaise|bhai|hai)\b/i);
   assert.doesNotMatch(words, /[A-Za-z]:\\|\/Users\//);
   const labels = afterPost.labels;
-  assert.deepEqual(Object.values(labels).sort(), ['Cancel this post', 'Change time', 'Check the platform', 'Choose a new time', 'Export for a manual upload', 'I posted it myself', 'Not on my account', 'Try again', 'Try again'].sort());
+  assert.deepEqual(Object.values(labels).sort(), ['Cancel this post', 'Change time', 'Check the platform', 'Choose a new time', 'Export for a manual upload', 'I posted it myself', 'Not on my account', 'Send it as a new video', 'Try again', 'Try again'].sort());
 });
 
 test('the stylesheet gives the new buttons a 44 px target and no inline style is needed', () => {

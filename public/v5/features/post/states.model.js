@@ -6,7 +6,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { afterPost } from '../../strings/en.after-post.js';
 import { postExtra } from '../../strings/en.post-extra.js';
 import { PLATFORM_ORDER, ON_PLATFORM_STATES, HELD, whenLabel } from './post.model.js';
-import { actionsOf, moveAllowed, lookedOf } from './after-post.model.js';
+import { actionsOf, moveAllowed, lookedOf, SENDS_AGAIN } from './after-post.model.js';
 import { failOf } from './fail.model.js';
 
 const P = STRINGS.post;
@@ -129,10 +129,10 @@ export function postStates({ posts = [], approvals = [], versionId = null, curre
     const text = textOf(row, ctx);
     const offered = actionsOf(row, text.say, { currentApprovalId, canMove });
     const mayAgain = text.again && !text.say; // nothing but the platform stood in its way
-    const act = mayAgain && exportOnly ? withoutSend(offered) : offered;
-    // Where Choose a new time is a button of this row, the line points at it instead of at "below".
-    const byHand = act.more.some((a) => a.kind === 'postedMyself');
+    const byHand = offered.more.some((a) => a.kind === 'postedMyself');
     const failed = row.state === 'failed' ? whyFailed(row, accounts?.[key], { tz, now, out: itemState === 'published', byHand }) : null;
+    const act = mayAgain && exportOnly ? withoutSend(offered) : failed?.cause === 'repeat' ? asNew(offered) : offered;
+    // Where Choose a new time is a button of this row, the line points at it instead of at "below".
     // Export only: no button sends it again, so nothing here says to try again. A sign-in still has its own button.
     const why = failed && mayAgain && exportOnly && !failed.connect ? Object.freeze({ ...failed, help: '' }) : failed;
     // What helps for this cause stands where the general line stood; with no such help, or about something else, the line stays.
@@ -150,15 +150,22 @@ export function postStates({ posts = [], approvals = [], versionId = null, curre
 /** No send button where the platform cannot take the video now (Export may still make sense). */
 const withoutSend = (act) => Object.freeze({ primary: null, secondary: null, more: act.more, exportToo: act.exportToo });
 
-/** An ended post on a platform that cannot take the video now: its line points at the reason, not at a time to choose. */
-export const linesFor = (states, rows) => Object.freeze(states.map((s) => (s.again && !rows.find((r) => r.key === s.key)?.canPost && !HELD.has(rows.find((r) => r.key === s.key)?.block)
-  ? Object.freeze({ ...s, todo: S.blocked, act: withoutSend(s.act) })
-  : s)));
+/** The app stopped it as a repeat, and would stop the same try again: its button asks whether it goes out as a new video. */
+const asNew = (act) => (act.primary?.kind === 'tryAgain' ? Object.freeze({ ...act, primary: Object.freeze({ ...act.primary, kind: 'sendNew' }) }) : act);
+
+/**
+ * An ended post on a platform that cannot take the video now: its line points at the reason, not at a time to choose. So does one that goes out as
+ * a repeat on YouTube (repeatOk): his yes stands under Where, and only the main button sends it along.
+ */
+export const linesFor = (states, rows) => Object.freeze(states.map((s) => {
+  const row = rows.find((r) => r.key === s.key);
+  return s.again && (!row?.canPost || row.repeatOk) && !HELD.has(row?.block) ? Object.freeze({ ...s, todo: S.blocked, act: withoutSend(s.act) }) : s;
+}));
 
 /** A used-up limit: nothing on the row helps now, the time offered below is after it. */
 export const waitsForLimit = (why) => why.cause === 'limit' && why.wait;
 /** A failed post's row has the screen's black button (Try again or Connect again): the post bar's button is then not black. */
-export const rowLeads = (states, rows) => linesFor(states, rows).some((s) => Boolean(s.why) && (Boolean(s.why.connect) || s.why.hand || Boolean(s.why.fix) || (s.act.primary?.kind === 'tryAgain' && !waitsForLimit(s.why))));
+export const rowLeads = (states, rows) => linesFor(states, rows).some((s) => Boolean(s.why) && (Boolean(s.why.connect) || s.why.hand || Boolean(s.why.fix) || (SENDS_AGAIN.includes(s.act.primary?.kind) && !waitsForLimit(s.why))));
 
 /**
  * The screen then has no post button: there are posts to show and either no approval can be given any more (closed), or no

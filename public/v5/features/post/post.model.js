@@ -5,6 +5,7 @@ import { timeText } from '../../core/clock.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { CHECK_POST } from '../../strings/en.check-post.js';
 import { postExtra } from '../../strings/en.post-extra.js';
+import { PLAN } from '../../strings/en.post-plan.js';
 
 const P = STRINGS.post;
 export const PLATFORM_ORDER = Object.freeze(['instagram', 'youtube', 'facebook']);
@@ -31,7 +32,7 @@ function noteOf(key, pkg) {
 }
 
 /** Why this platform cannot take the video now: { reason, fix, block } (reason '' = it can; block = the kind of reason, for a place with room for a few words). */
-function blockOf(key, { offered, enabled, accounts, media, posts, held }) {
+function blockOf(key, { offered, enabled, accounts, media, posts, held, repeat, repeatOk }) {
   const name = P.platform[key];
   if (!offered.includes(key) || !enabled.includes(key)) return { reason: P.switchedOff, fix: null, block: 'off' };
   const hold = held?.[key] ? { fix: null, ...held[key] } : null; // this post cannot go from here now (post.data.js says why)
@@ -48,21 +49,25 @@ function blockOf(key, { offered, enabled, accounts, media, posts, held }) {
     const fb = facebookBlock({ durationS: Number(media?.durationS), fbReady: Boolean(media?.fbReady), fbNeedsReview: Boolean(media?.fbNeedsReview) });
     if (fb.blocked) return { reason: fb.fix === 'review' ? postExtra.fbCut.row : fb.reason, fix: fb.fix, block: fb.fix }; // the button is on this screen
   }
-  return hold ?? { reason: '', fix: null, block: '' }; // refused as it is: said last, his post offers it again
+  if (hold) return hold; // refused as it is: said last, his post offers it again
+  if (key === 'youtube' && repeat && !repeatOk) return { reason: fmt(PLAN.repeat[repeat.same], { day: repeat.day }), fix: 'repeat', block: 'repeat' };
+  return { reason: '', fix: null, block: '' };
 }
 
 /**
  * The 3 rows (Instagram, YouTube, Facebook): { key, name, note, canPost, on, reason, fix, block }. A row that cannot post is Off and says why;
- * fix 'make' = the Facebook version can be made here, 'review' = he must watch and confirm it first.
+ * fix 'make' = the Facebook version can be made here, 'review' = he must watch and confirm it first, 'repeat' = its title or its file is on
+ * YouTube already: he says whether it goes out too (repeatOk; the row then carries repeatOk, and the request says so).
  * Input: targets (the video's platforms), enabled (Settings), accounts (GET /api/accounts), media { durationS, fbReady, fbNeedsReview },
- * posts (this version's posts), pkg (the current package, for the notes).
+ * posts (this version's posts), pkg (the current package, for the notes), repeat ({ same, day } or null).
  */
-export function platformRows({ targets = [], enabled = [], accounts = null, media = {}, posts = [], pkg = null, held = null }) {
-  const ctx = { offered: offeredOf(targets), enabled, accounts, media, posts, held };
+export function platformRows({ targets = [], enabled = [], accounts = null, media = {}, posts = [], pkg = null, held = null, repeat = null, repeatOk = false }) {
+  const ctx = { offered: offeredOf(targets), enabled, accounts, media, posts, held, repeat, repeatOk };
   return Object.freeze(PLATFORM_ORDER.map((key) => {
     const { reason, fix, block } = blockOf(key, ctx);
     const canPost = reason === '';
-    return Object.freeze({ key, name: P.rowName[key], note: noteOf(key, pkg), canPost, on: canPost, reason, fix, block });
+    const again = key === 'youtube' && canPost && Boolean(repeat && repeatOk);
+    return Object.freeze({ key, name: P.rowName[key], note: again ? fmt(PLAN.repeat.sure, { day: repeat.day }) : noteOf(key, pkg), canPost, on: canPost, reason, fix, block, ...(again ? { repeatOk: true } : {}) });
   }));
 }
 
@@ -127,7 +132,8 @@ export function mainAction({ rows, choice = 'slot', slot = null, picked = null, 
   if (!approvalId) return off(noOk);
   const req = buildPublishRequest({ choice, slot, picked, platforms: keys, trial: keys.includes('instagram') ? trial : null, tz, now });
   if (req.error) return off(REQUEST_ERRORS[req.field] ?? req.error);
-  return Object.freeze({ label, disabled: false, reason: '', mode, body: Object.freeze({ ...req.body, expectedApprovalId: approvalId }) });
+  const again = rows.some((r) => r.repeatOk && keys.includes(r.key)) ? { youtubeRepeatOk: true } : {};
+  return Object.freeze({ label, disabled: false, reason: '', mode, body: Object.freeze({ ...req.body, ...again, expectedApprovalId: approvalId }) });
 }
 
 /**

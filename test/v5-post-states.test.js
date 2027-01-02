@@ -391,7 +391,7 @@ test('only the whole word Review becomes a link', () => {
 test('a post that did not go out never promises to be sent now while publishing is paused or set to Export only', () => {
   for (const state of ['failed', 'missed']) {
     const paused = one(post({ state }), { itemState: 'approved', paused: true });
-    assert.equal(paused.todo, 'Publishing is paused. After Try again it waits until publishing is turned back on in Settings, under Stop and pause.', state);
+    assert.equal(paused.todo, 'Publishing is paused. A post you send now waits until publishing is turned back on in Settings, under Stop and pause.', state);
     assert.ok([paused.act.primary, paused.act.secondary].some((a) => a?.kind === 'tryAgain'), 'he may still press it');
     const only = one(post({ state }), { itemState: 'approved', exportOnly: true });
     assert.equal(only.todo, 'Publishing is set to Export only, so it will not go out from the app.', state);

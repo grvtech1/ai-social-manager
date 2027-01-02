@@ -71,7 +71,7 @@ export async function mount(view, route) {
   // open = the decision he pressed Change on (a row that needs him is open as well, plan.model.js)
   let st = { raw: null, data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, homeDay: '', homeFrom: '', busy: false, done: '', error: '', fbBusy: false,
     covers: null, coverPick: null, canWrite: null, coverStep: 'edit', coverPending: null, coverBusy: false, coverError: '', coverMaking: false,
-    tab: 'instagram', trial: '', typed: null, capStep: 'edit', capBusy: false, capError: '', notice: null, open: '', off: [], lost: false }; // off = the platforms he turned off here
+    tab: 'instagram', trial: '', repeatFor: '', typed: null, capStep: 'edit', capBusy: false, capError: '', notice: null, open: '', off: [], lost: false }; // off = the platforms he turned off here, repeatFor = the version he said goes to YouTube too
   const set = (patch) => { st = { ...st, ...patch }; };
   // W1.4: unsaved caption typing is kept in the browser and comes back when this video is opened again.
   const drafts = createDrafts({ storage: browserStorage() });
@@ -206,6 +206,7 @@ export async function mount(view, route) {
   });
 
   // ---- data ----
+  const rowsOf = (data) => keepOff(platformRows({ ...data.rowsInput, repeatOk: st.repeatFor === data.versionId }), st.off);
   /** { coverPick, canWrite } from the one ai-picks request: the phone (false) gets no Undo; unknown (null) keeps the cover's own clear Undo. */
   async function readPicks(covers) {
     const { picks, canWrite } = await loadCoverPicks(api, id);
@@ -223,7 +224,7 @@ export async function mount(view, route) {
     if (!here()) return;
     writer.flush(); // typing still waiting for its 500 ms is kept now, so the fresh read below does not show the old words
     // Locked words show what is saved: unsaved typing could never be saved now, and would hold "Try again" for good.
-    const rows = keepOff(platformRows(data.rowsInput), st.off);
+    const rows = rowsOf(data);
     const { typed, notice } = locks(got.detail, data, rows) ? { typed: captionsOf(data.pkg), notice: null } : restoreDrafts(drafts, id, data.pkg);
     const fromHome = st.data ? null : pickedFromHome(route.params?.day, data.usualTime, { tz: data.tz, now: Date.now(), from: route.params?.from }); // the free day he pressed on Home: the first load only
     set({ raw: got, lost: false, data, live, rows, covers, ...picked, typed, notice, choice: data.slot.date ? st.choice : 'pick',
@@ -249,7 +250,7 @@ export async function mount(view, route) {
     const live = liveFacts(detail.posts ?? [], await loadViews(api, liveIds(detail.posts ?? [])));
     if (!free()) return false;
     writer.flush();
-    const rows = keepOff(platformRows(data.rowsInput), st.off);
+    const rows = rowsOf(data);
     const fields = [[platsText, drawPlats], [whenText, drawWhen], [captionText, drawCaption]].map(([text, draw]) => ({ text, draw, was: text() }));
     const wordsClosed = locks(detail, data, rows) && !locks(before.detail, st.data, st.rows);
     set({ raw, data, live, rows, done: '', ...(wordsClosed ? { typed: captionsOf(data.pkg), notice: null } : {}) });
@@ -309,6 +310,7 @@ export async function mount(view, route) {
     if (t.dataset.seek) return playFrom(Number(t.dataset.seek));
     if (t.dataset.play) return jump.play(Number(t.dataset.play));
     if (t.dataset.pf) { const rows = togglePlatform(st.rows, t.dataset.pf); set({ rows, off: offKeys(rows, st.off), done: '', error: '', open: 'where' }); drawPlats(); drawWhen(); drawHead(); slip.draw(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
+    if (t.dataset.repeat) return sendToo();
     if (t.dataset.fbfix === 'make') return makeFb();
     if (t.dataset.when) { set({ choice: t.dataset.when, done: '', error: '', open: 'when' }); drawWhen(); drawHead(); $(`[data-when="${t.dataset.when}"]`)?.focus(); return; }
     if (t.dataset.plan) { set({ open: st.open === t.dataset.plan ? '' : t.dataset.plan }); drawPlan(); $(`[data-plan="${t.dataset.plan}"]`)?.focus(); return; }
@@ -326,6 +328,14 @@ export async function mount(view, route) {
   }, { signal: stop.signal });
 
   const showWhere = () => { set({ open: 'where' }); drawPlan(); }; // an answer about Facebook came: its row is open, whatever he opened meanwhile
+  /** "Send it to YouTube too": its title or its file is there already, and he wants it there all the same. Nothing is sent before the main button. */
+  function sendToo() {
+    set({ repeatFor: st.data.versionId, off: st.off.filter((k) => k !== 'youtube'), done: '', error: '', open: 'where' });
+    set({ rows: rowsOf(st.data) });
+    drawPlats(); drawWhen(); drawHead(); slip.draw();
+    $('[data-pf="youtube"]')?.focus();
+  }
+
   async function makeFb() {
     if (st.fbBusy || !allow('fb')) return;
     set({ fbBusy: true }); showWhere(); drawPlats();
@@ -364,6 +374,7 @@ export async function mount(view, route) {
     if (a.disabled) { drawHead(); return; } // the button was drawn on before something changed: show why it is off
     const when = a.mode === 'now' ? '' : whenLabel(st.choice === 'slot' ? slot() : st.picked, { tz: st.data.tz });
     set({ busy: true, done: '', error: '' }); drawHead(); syncCapButtons();
+    let asks = false; // the other video went out on YouTube after this page was read: it is read again, and Where asks him
     try {
       await calls.publish(id, a.body);
       if (!here()) return;
@@ -378,13 +389,17 @@ export async function mount(view, route) {
       if (lostReply(err)) {
         postHold = WRITE.postUnknown;
         await load().catch(() => {});
-      } else set({ error: fmt(P.failed, { why: why(err) }) });
+      } else {
+        asks = err?.code === 'youtube_repeat' && await load().then(() => true, () => false);
+        set({ error: fmt(P.failed, { why: asks ? `${PLAN.ytWaits}.` : why(err) }) });
+      }
     } finally {
       if (here()) {
         ended({ busy: false });
         drawHead(); syncCapButtons();
         restore('#post-done');
         if (done()) $('#post-done').scrollIntoView({ block: 'center' }); // the bar he pressed is gone: what happened is said at the top
+        if (asks) $('[data-repeat]')?.scrollIntoView({ block: 'center' });
       }
     }
   }

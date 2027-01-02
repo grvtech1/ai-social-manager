@@ -6,13 +6,13 @@ const W = postExtra.catchUp;
 
 /**
  * answer = the route's answer as it came; states = postStates() entries; rows = platformRows(). -> [{ key, postId, platform }].
- * A platform that cannot take the video now gets no button (its row already says why).
+ * A platform that cannot take the video now gets no button (its row already says why), and neither does a repeat on YouTube: the main button has his yes.
  */
 export function offersFor(answer, { contentId, states = [], rows = [] }) {
   const list = Array.isArray(answer?.offers) ? answer.offers : [];
   return list.filter((o) => typeof o?.key === 'string' && typeof o.postId === 'string' && o.key.startsWith(`${o.postId}@`) && o.contentId === contentId
     && states.some((s) => s.postId === o.postId && s.key === o.platform && s.state === 'missed')
-    && rows.some((r) => r.key === o.platform && r.canPost))
+    && rows.some((r) => r.key === o.platform && r.canPost && !r.repeatOk))
     .map((o) => Object.freeze({ key: o.key, postId: o.postId, platform: o.platform }));
 }
 

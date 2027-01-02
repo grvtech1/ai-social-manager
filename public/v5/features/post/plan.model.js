@@ -45,9 +45,13 @@ export function goNotes({ rows, choice, slot, picked, tz, now = Date.now(), loca
   return Object.freeze([rules.exportOnly ? STRINGS.postStates.exportOnly : rules.paused ? STRINGS.postStates.paused : '', ...early, hidden ?? '', zone].filter(Boolean));
 }
 
+const WAITS = Object.freeze({ facebook: W.fbWaits, youtube: W.ytWaits });
+
+/** It stands open while YouTube waits for his answer: he would plan the video without it and not notice. */
 function whereRow({ rows, trial }) {
   const keys = onKeys(rows);
-  return { logos: keys, text: keys.length ? listOf(keys, trial) : W.noWhere, note: rows.some((r) => r.fix) ? W.fbWaits : '', needs: !keys.length };
+  const waits = rows.filter((r) => r.fix);
+  return { logos: keys, text: keys.length ? listOf(keys, trial) : W.noWhere, note: waits.map((r) => WAITS[r.key]).join(' · '), needs: !keys.length || waits.some((r) => r.fix === 'repeat') };
 }
 
 function whenRow({ choice, slot, picked, tz, now }) {

@@ -12,12 +12,13 @@ import { fakeRenderAndQc, settingsFor } from './helpers.js';
 export const POST_TITLE = 'Gemini ab aapka kaam khud karega';
 export const COVER_RUN = '20261209T100000Z';
 
-/** v5 Post (PR 2): one approved video with a render, two covers (the AI chose one), Instagram + YouTube connected, Facebook not. */
-export async function seedPostVideo(db) {
+/** v5 Post (PR 2): one approved video with a render, two covers (the AI chose one), Instagram + YouTube connected, Facebook not. Its YouTube title is its own, as on a real channel: a title that is on YouTube already stops a post. */
+export async function seedPostVideo(db, { youtubeTitle = null } = {}) {
   const settings = settingsFor(db, { publishing: { mode: 'publish_approved', platforms: ['youtube', 'instagram', 'facebook'] } });
   for (const p of ['youtube', 'instagram']) saveAccount(db, p, { status: 'connected', scopes: [] });
   const item = createContentItem(db, { title: POST_TITLE, series: 'ai-in-30', pillar: 'tutorial', language: 'hinglish' });
-  const v = addVersion(db, item.id, packageFromIdea(getIdea('agents-explained'), settings), { createdBy: 'test' });
+  const pkg = packageFromIdea(getIdea('agents-explained'), settings);
+  const v = addVersion(db, item.id, { ...pkg, platforms: { ...pkg.platforms, youtube: { ...pkg.platforms.youtube, title: youtubeTitle ?? `${POST_TITLE} ${item.id.slice(-4)}` } } }, { createdBy: 'test' });
   const { renderId } = await fakeRenderAndQc(db, item.id, v.id);
   const dir = path.join(db.get('SELECT dir FROM renders WHERE id = ?', renderId).dir, 'covers', COVER_RUN);
   fs.mkdirSync(dir, { recursive: true });

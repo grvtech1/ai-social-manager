@@ -14,6 +14,7 @@ const LONGEST = 200;
 
 // The first that fits wins: "caption is too long" is about words, not about the video's length.
 const CAUSES = Object.freeze([
+  ['repeat', /\bis already on YouTube \(\S+ on \d{4}-\d\d-\d\d\)/], // the app's own guard (youtube-duplicate.js repeatLine)
   ['permission', /does not have (upload|publishing) permission|no permission to post|token lacks|insufficientPermissions|\(#200\)|Permissions error/i],
   ['page', /Page record is not valid/i],
   ['notConnected', /is not connected(?! \(expired\))/i],
@@ -69,6 +70,16 @@ export function safeWords(text) {
   return clean.length > LONGEST ? `${clean.slice(0, LONGEST).trimEnd()}\u2026` : clean;
 }
 
+const WRITTEN_DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const YOUTUBE_LINK = /^https:\/\/(?:(?:www\.|m\.)?youtube\.com|youtu\.be)\/[\w/?=&-]+$/;
+
+/** A repeat the app stopped: { say, link } from its own sentence. Until 2 Jan 2027 that one did not tell what was the same. link = the old video, or ''. */
+function repeatWords(message) {
+  const [, address, day] = /\((\S+) on (\d{4}-\d\d-\d\d)\)/.exec(message);
+  const same = message.startsWith('A video with this YouTube title') ? 'title' : message.startsWith('This video file') ? 'file' : 'either';
+  return { say: fmt(F.repeat[same], { day: WRITTEN_DAY.format(new Date(day)) }), link: YOUTUBE_LINK.test(address) ? address : '' };
+}
+
 const DAY_MS = 86_400_000;
 /**
  * When a limit used up at `ms` starts again. YouTube counts its quota by the Pacific day; the channel's own upload limit and
@@ -106,7 +117,7 @@ function failedAt(updatedAt, { tz, now }) {
  * A failed post row -> { cause, say, help, when, connect, wait, hand, fix, free }. connect = the words of the connect button, or ''.
  * out = the video is already on a platform, so it cannot be changed here; byHand = the row offers "I posted it myself".
  * wait = sending it again now cannot work; hand = only uploading it himself can; fix = 'words' | 'tags' | 'size', the change that
- * can still be made; free = when a used-up limit starts again.
+ * can still be made; free = when a used-up limit starts again. A repeat ('repeat') also has link, the old video on YouTube.
  */
 export function failOf(row, { tz, now = Date.now(), out = false, byHand = false } = {}) {
   const hint = String(row?.recovery_hint ?? '');
@@ -118,6 +129,10 @@ export function failOf(row, { tz, now = Date.now(), out = false, byHand = false 
   const done = (cause, say, help = '', connect = '', more = {}) => Object.freeze({ cause, say, help, when, connect, wait: NOT_NOW.has(cause), hand: false, fix: '', free: 0, ...more });
   if (!message) return done('none', fmt(F.none, values));
   const cause = CAUSES.find(([, re]) => re.test(message))?.[0];
+  if (cause === 'repeat') {
+    const { say, link } = repeatWords(message);
+    return done(cause, say, F.repeat.help, '', { link });
+  }
   if (cause === 'limit') {
     const limit = limitWords(row, message, { tz, now, looked }, values);
     return done(cause, limit.say, limit.help, '', { free: limit.free, wait: limit.wait });

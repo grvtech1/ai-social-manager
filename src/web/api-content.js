@@ -23,6 +23,7 @@ import { generateCalendar, listCalendar, updateSlot } from '../planning/calendar
 import { produceFromSlot, produceFromTopic, regenerate } from '../content/produce.js';
 import { confirmSource, sourceChecks } from '../content/source-confirm.js';
 import { approve, cancelItem, contentDetail, editCost, getItem, listContent, reject } from '../content/store.js';
+import { repeatToSay } from '../publishing/youtube-duplicate.js';
 import { measuredPace, scriptEstimate } from '../content/pace.js';
 import { unfinishedLines } from '../qc/spoken.js';
 import { nextStep, productionWorkflow } from '../content/next-step.js';
@@ -348,7 +349,8 @@ export function registerContent(router, ctx) {
     const clock = measuring && await measuring;
     const found = contentDetail(db, id);
     const detail = { ...withUrls(found), filmDeleted: filmGone(db, id, found.render), finishedVideo: Boolean(found.version && hasFinishedVideo(db, found.version.id)),
-      keepsFinishedReel: Boolean(found.version && finishedReelOf(db, found.version.id)) }; // also while its copy job waits: no start may replace it
+      keepsFinishedReel: Boolean(found.version && finishedReelOf(db, found.version.id)), // also while its copy job waits: no start may replace it
+      youtubeRepeat: repeatToSay(db, found) }; // the title or the file is on YouTube already: said before he plans it
     // How long the script runs at your measured pace (before recording: is it the right length?).
     const estimate = detail.version ? scriptEstimate(detail.version.package, settings, measuredPace(db)) : null;
     // Hinglish lines that would sound unfinished when you read them (shown before recording).

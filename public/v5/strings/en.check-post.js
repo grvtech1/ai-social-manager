@@ -52,6 +52,7 @@ export const CHECK_POST = Object.freeze({
     unknown: 'The app could not read your accounts. Reload the page.',
     byHand: 'Upload it on {name} yourself. See its post above.',
     refused: '{name} refused it as it is. See its post above.',
+    repeat: 'The app stopped this one on {name}. See its post above.',
     limit: '{name}\u2019s limit is used up until {when}.',
   }),
   // features/post/plan.model.js: a used-up limit moved the offered time, or the chosen one is before it starts again.
@@ -88,6 +89,14 @@ export const CHECK_POST = Object.freeze({
     code: Object.freeze({ say: '{name} refused the video and gave only the code {words}.', help: 'Try again. If it fails again, upload it yourself.' }),
     said: '{name} said: "{words}"',
     fixes: Object.freeze({ words: 'Change the caption', tags: 'Change the tags', size: 'Open Edit' }),
+    // The app itself stopped it: a second copy on YouTube (src/publishing/youtube-duplicate.js).
+    repeat: Object.freeze({
+      title: 'A video with the same YouTube title went out on {day}, so the app did not send this one.',
+      file: 'The same video file went out on YouTube on {day}, so the app did not send it again.',
+      either: 'A video with the same YouTube title, or the same file, went out on {day}, so the app did not send this one.',
+      help: 'If this one takes its place, send it as a new video and hide the old one in YouTube Studio.',
+      open: 'Open the old video',
+    }),
     none: '{name} gave no reason.',
   }),
   // features/review/jump.*.js

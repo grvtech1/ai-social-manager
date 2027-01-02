@@ -27,7 +27,7 @@ function holdsOf(states, { tz, now, early, posted, approvalId }) {
     const values = { name: P.platform[key] };
     if (why.hand) held[key] = { block: 'byHand', reason: fmt(CHECK_POST.off.byHand, values) };
     // Refused for what it says, and this OK still says the same: its post above is the one place that offers it (not the bar too).
-    else if (why.fix && posted.find((p) => p.id === postId)?.approval_id === approvalId) held[key] = { block: 'refused', reason: fmt(CHECK_POST.off.refused, values) };
+    else if ((why.fix || why.cause === 'repeat') && posted.find((p) => p.id === postId)?.approval_id === approvalId) held[key] = { block: 'refused', reason: fmt(CHECK_POST.off[why.fix ? 'refused' : 'repeat'], values) };
     else if (why.free > now && key === 'youtube' && early) {
       const when = whenLabel(localParts(why.free, tz), { now, tz }).replace(/^(Today|Tomorrow)\b/, (day) => day.toLowerCase());
       held[key] = { block: 'limit', reason: fmt(CHECK_POST.off.limit, { ...values, when }) };
@@ -43,6 +43,9 @@ const blockingPosts = (posts, versionId) => posts.filter((p) => ON_PLATFORM_STAT
 const fromScript = (pkg) => Boolean(pkg) && !isRecordingOrigin(pkg);
 
 const WAITING = Object.freeze(['pending', 'scheduled', 'missed']); // the posts a new version cancels
+
+/** { same, day } of the video on YouTube that this one would repeat (the server's youtubeRepeat), or null. */
+const repeatOf = (found, tz) => (found ? Object.freeze({ same: found.same, day: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: tz }).format(new Date(found.at)) }) : null);
 
 export function fromDetail({ detail, accounts = null, settings, ops = null, posts = [], now = Date.now() }) {
   const item = detail?.item ?? {};
@@ -100,6 +103,7 @@ export function fromDetail({ detail, accounts = null, settings, ops = null, post
       posts: blockingPosts(posted, versionId),
       pkg: detail?.version?.package ?? null,
       held: Object.freeze(held),
+      repeat: repeatOf(detail?.youtubeRepeat, tz),
     }),
   });
 }

@@ -22,7 +22,7 @@ import { tunnelOrigin } from './share-listener.js';
 import { publicBaseOrigin } from '../core/local-tools.js';
 import { chosenCover, uploadableCover } from '../media/cover-choice.js';
 import { youtubeOutcome } from './youtube-outcome.js';
-import { youtubeDuplicate } from './youtube-duplicate.js';
+import { repeatLine, repeatsAllowed, youtubeDuplicate, youtubeRepeats } from './youtube-duplicate.js';
 import { adoptedProgress, checkEarlierUpload, keptForCheck } from './earlier-upload.js';
 import { PLATFORM_NAMES, holdMaybeLive, isDoubtful, knownOnYoutube, livePost, mayBeLive, maybeLiveHint, needsManualCheck, otherPostRefusal, publishJobRunning, publishJobWaiting, readSession, replacedWaysOut, stopChecks } from './post-check.js';
 import { parsePostUrl } from './post-url.js';
@@ -252,8 +252,13 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
     if (live) throw conflict(`Already posted on ${platform}: ${live.remote_url}`, 'Duplicate publication is blocked. Create a new content item for a genuinely new video.');
     fbBlock = platform === 'facebook' ? facebookNotReady(db, contentId) : null;
     if (fbBlock) throw fbBlock.error;
+    // Said at the press, not by an upload that stops when its time has come. The automatic rules have nobody to ask: the upload itself stops.
+    const repeats = platform === 'youtube' ? repeatsOf(db, approval, existing?.id) : [];
+    const repeatOf = options.youtube?.repeatOk ? repeats.map((r) => r.postId) : repeatsAllowed(existing); // a yes he gave this post before stays
+    const asks = repeats.find((r) => !repeatOf.includes(r.postId));
+    if (asks && mode !== 'auto') throw new AppError('youtube_repeat', repeatLine(asks, settings.publishing.timezone), { status: 409, hint: REPEAT_PLAN_HINT });
     const postTrial = platform === 'instagram' ? trial : null;
-    const optionsJson = postTrial ? JSON.stringify({ trial: postTrial }) : null;
+    const optionsJson = postTrial ? JSON.stringify({ trial: postTrial }) : repeatOf.length ? JSON.stringify({ repeatOf }) : null;
     let postId;
     if (existing) {
       if (OPEN_POST_STATES.includes(existing.state)) throw conflict(`This version is already ${existing.state} on ${platform}`);
@@ -356,7 +361,10 @@ function heldForOtherPost(db, post, { finishAttempt = () => {}, log = () => {} }
 }
 
 /** His press on a post (Retry, Cancel, "Not on my account"), kept in the audit log with who pressed it (owner or phone). */
-const auditPress = (db, actor, action, post) => db.audit(actor, action, post.id, { contentId: post.content_id, platform: post.platform });
+const auditPress = (db, actor, action, post, more = {}) => db.audit(actor, action, post.id, { contentId: post.content_id, platform: post.platform, ...more });
+
+/** The earlier YouTube uploads that the video of this approval would repeat (youtube-duplicate.js). postId: its own post, never a repeat of itself. */
+const repeatsOf = (db, approval, postId = '') => youtubeRepeats(db, { postId, title: getVersion(db, approval.version_id).package.platforms?.youtube?.title, sha256: approval.video_sha256 });
 
 /**
  * `notOnAccount`: his confirmed "it is not on my account" for a post waiting in the manual check, whatever he approved
@@ -389,8 +397,9 @@ export function cancelPost(db, postId, { notOnAccount = false, actor = 'owner' }
  * His Retry. A planned time still ahead is kept (the post goes on then, not at once); a YouTube upload planned more than
  * 15 minutes ahead with "upload early" on is sent now with that publish time, as Publish does. Without `settings` nothing
  * is sent early. One transaction: a failure part-way queues nothing.
+ * `repeatOk`: his "Send it as a new video": the uploads on YouTube now that it repeats do not stop it.
  */
-export function retryPost(db, postId, { settings = null, actor = 'owner', idempotencyKey = null } = {}) {
+export function retryPost(db, postId, { settings = null, actor = 'owner', idempotencyKey = null, repeatOk = false } = {}) {
   const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
   if (!post) throw notFound('Post');
   // Instagram said "published" but the Reel was not found and he checked: it is not there. His Retry uploads afresh
@@ -411,13 +420,14 @@ export function retryPost(db, postId, { settings = null, actor = 'owner', idempo
   const ahead = planned > Date.now();
   const early = ahead && post.platform === 'youtube' && uploadsEarly(settings?.publishing?.youtube?.uploadEarlyWithPublishAt, planned);
   const hint = ahead ? 'Retry pressed: it goes on at its planned time.' : null;
+  const repeatOf = repeatOk && post.platform === 'youtube' ? repeatsOf(db, approval, postId).map((r) => r.postId) : null;
   return db.tx(() => {
     stopChecks(db, postId);
-    setPost(db, postId, { state: 'scheduled', scheduled_at: ahead ? post.scheduled_at : nowIso(), last_error: null, recovery_hint: hint, ...(manual ? { upload_session_json: null } : {}) });
+    setPost(db, postId, { state: 'scheduled', scheduled_at: ahead ? post.scheduled_at : nowIso(), last_error: null, recovery_hint: hint, ...(manual ? { upload_session_json: null } : {}), ...(repeatOf ? { options_json: JSON.stringify({ ...parseJson(post.options_json, {}), repeatOf }) } : {}) });
     const attempt = db.get('SELECT COUNT(*) AS n FROM publish_attempts WHERE post_id = ?', postId).n;
     enqueue(db, { type: 'publish.post', payload: { postId }, runAfter: ahead && !early ? post.scheduled_at : null, maxAttempts: 4, priority: 10, idempotencyKey: idempotencyKey ?? `publish:${postId}:${attempt}:retry` });
     if (ahead) followPlannedPost(db, post, hint);
-    auditPress(db, actor, 'post.retry', post);
+    auditPress(db, actor, 'post.retry', post, repeatOf ? { repeatOf } : {});
     return db.get('SELECT * FROM posts WHERE id = ?', postId);
   });
 }
@@ -624,6 +634,9 @@ export async function instagramCoverStep({ db, cover, postId, origin = tunnelOri
   }
 }
 
+const REPEAT_HINT = 'Nothing was uploaded. Open its Post screen: "Send it as a new video" uploads it all the same. Two copies of one video get very few views, so hide the old one on YouTube then.';
+const REPEAT_PLAN_HINT = 'Nothing was scheduled. Change the YouTube title, leave YouTube out, or press "Send it to YouTube too" on its Post screen.';
+
 async function publishYoutube({ db, secrets, settings, post, pkg, render, cover, saveSession, log, heartbeat }) {
   // Scope gate: the stored account must have youtube.upload; read-only accounts were connected
   // before publishing was enabled or reconnected in export_only mode.
@@ -634,11 +647,8 @@ async function publishYoutube({ db, secrets, settings, post, pkg, render, cover,
   const accessToken = await youtubeAccessToken({ db, secrets });
   let session = parseJson(post.upload_session_json, {});
   if (!session.videoId) {
-    const dup = youtubeDuplicate(db, { postId: post.id, title: pkg.platforms.youtube.title, sha256: render.video_sha256 });
-    if (dup) {
-      throw new MissingRequirementError(`This video is already on YouTube (${dup.url ?? 'published'} on ${String(dup.publishedAt).slice(0, 10)})`,
-        'A second upload of the same video gets almost no views and can look like spam. Keep the first one. If it was deleted on YouTube, or this really is a new video, change the YouTube title and publish again.');
-    }
+    const dup = youtubeDuplicate(db, { postId: post.id, title: pkg.platforms.youtube.title, sha256: render.video_sha256, allowed: repeatsAllowed(post) });
+    if (dup) throw new MissingRequirementError(repeatLine(dup, settings.publishing.timezone), REPEAT_HINT);
     const publishAt = uploadsEarly(settings.publishing.youtube.uploadEarlyWithPublishAt, new Date(post.scheduled_at).getTime()) ? post.scheduled_at : null;
     let lastPct = -1;
     const video = await youtubeUpload({

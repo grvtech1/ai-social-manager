@@ -2,6 +2,7 @@
 // The limits are the package schema's (src/content/package-schema.js); the 500 letters of all tags together are YouTube's own.
 import { STRINGS, fmt } from '../../strings/en.js';
 import { BG } from '../../strings/en.post-details.js';
+import { SENDS_AGAIN } from './after-post.model.js';
 import { TAG_LINE } from './caption.model.js';
 import { PLATFORM_ORDER, offeredOf } from './post.model.js';
 
@@ -369,10 +370,10 @@ export function askLines({ changed = [], posts = [] }) {
   ].filter(Boolean));
 }
 
-/** A press that would post now: "Post it now" (its button and its yes) and "Try again" (the button, its yes, and doing it again). */
+/** A press that would post now: "Post it now" (its button and its yes), and "Try again" and "Send it as a new video" (the button, its yes, and doing it again). */
 export const sendsNow = ({ catchKind = '', afterKind = '', open = '' }) => (catchKind
   ? catchKind !== 'no'
-  : afterKind === 'tryAgain' || (['go', 'repeat'].includes(afterKind) && open === 'tryAgain'));
+  : SENDS_AGAIN.includes(afterKind) || (['go', 'repeat'].includes(afterKind) && SENDS_AGAIN.includes(open)));
 
 /** Unsaved changes hold the post button: what he sees would not be what goes out. */
 export const holdFor = (action, dirty) => (dirty && !action.disabled ? Object.freeze({ ...action, disabled: true, reason: BG.holdPost, body: null }) : action);
