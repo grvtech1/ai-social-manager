@@ -150,10 +150,10 @@ test('nothing to learn from yet: one sheet, not two that say the same', () => {
 const video = (id, extra = {}) => ({ id, title: `Video ${id}`, state: 'ready', posts: [], jobs: [], coverUrl: null, updatedAt: at(1), createdAt: at(1), ...extra });
 const red = (id) => video(id, { posts: [{ platform: 'youtube', state: 'failed', updatedAt: at(2) }] });
 
-test('videos whose post did not go out stand first, say so in the headline and hold the one black button', () => {
-  const page = videosPage([video('a', { state: 'review', versionId: 'v' }), red('b'), red('c')], {});
+test('the headline says how many did not go out; the newest stands first and holds the one black button', () => {
+  const page = videosPage([red('b'), video('a', { state: 'review_required', versionId: 'v', updatedAt: at(0) }), red('c')], {});
   const rows = page.groups[0].rows;
-  assert.deepEqual(rows.map((r) => r.id).slice(0, 2).toSorted(), ['b', 'c']);
+  assert.deepEqual(rows.map((r) => r.id), ['a', 'b', 'c'], 'the film that came in today, above the posts that failed yesterday');
   const html = String(pageView(page));
   assert.match(html, /<h1 class="sec">2 videos did not go out/);
   assert.equal(html.match(/btn y/g).length, 1);

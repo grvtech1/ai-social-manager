@@ -7,7 +7,7 @@ The picture tour of the app is in the [README](README.md).
 
 ## 2 Jan 2027: a new film stands first
 
-- **"Needs you" starts with the newest.** Since 27 December every failure stood above everything else, however old it was. A film that came in last night was number 11 of 26 on My videos, a small grey line, and on Home it was not shown at all. Now the newest is first on both screens: the new film has the black button on My videos and is the card on Home. A post or a video that stops after that stands above it, by the day it stopped. Drafts are in the same order.
+- **"Needs you" starts with the newest.** Since 27 December every failure stood above everything else, however old it was. A film that came in last night was number 11 of 26 on My videos, a small grey line, and on Home it was not shown at all. Now the newest is first on both screens: the new film has the black button on My videos and is the card on Home. A post or a video that stops after that stands above it, by the day it stopped. Drafts go by the day they last changed too; an idea whose script could not be written keeps its day.
 
 ---
 

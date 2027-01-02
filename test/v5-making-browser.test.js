@@ -142,6 +142,7 @@ test('from Edit to the finished video on Check', { skip, timeout: 870_000 }, asy
   });
 
   await t.test('it failed: the step and the reason in plain words, and one press goes on from there (keyboard only)', async () => {
+    db.run('UPDATE content_items SET updated_at = ? WHERE id = ?', new Date().toISOString(), ids.broken); // it failed just now: the newest stands first on Home
     await page.go('#/home', "document.querySelector('.hnow .acts a') !== null");
     assert.match(await textOf(page, '.hnow h1'), /This video was not made\s+A page for every Sunday/, 'the first thing on Home');
     await click(page, '.hnow .acts a');

@@ -31,7 +31,7 @@ const OFFERED = Object.freeze({ needs: 'needs', ready: 'ready', drafts: 'ideas' 
 export function oneItem(video) {
   if (!OFFERED[tabOf(video)]) return null;
   const tap = tapOf(video);
-  if (tap) return failedItem(video, tap);
+  if (tap) return tabOf(video) === 'needs' ? failedItem(video, tap) : null; // its script is being written again: it waits for the app
   if (video.planWaits && tabOf(video) === 'needs' && stageOf(video) !== 'review') return itemOf(video, 'plan', { to: 'plan' });
   const { kind } = nextAction({ videos: [video] });
   if (kind === 'none') return null;

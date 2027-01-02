@@ -76,6 +76,8 @@ test('what the app works on is never said to wait for him at the same time, what
   assert.equal(kindOf(works('editor.window-preview', 'failed')), 'failed');
   assert.equal(kindOf(works('shot.render', 'scripted', { planWaits: true })), 'plan');
   assert.equal(kindOf(works('publish.post', 'scripted')), 'record', 'a post is no work on the video');
+  const again = homePlan({ videos: works('content.script', 'failed') }); // it could not be made, and its script is being written again
+  assert.deepEqual([again.first, again.needsTotal, again.ideas.count], [null, 0, 0], 'in no list, and so in no number');
 });
 
 test('Later still goes round all of it, and a stop he put off waits in the list of needs without being called a video', () => {

@@ -62,6 +62,7 @@ test('a finished film that comes in is the first row of "Needs you", in sight, a
   await window(1280, 580);
   await page.go('#/home', 'document.querySelector(".hnow .btn.y") !== null');
   assert.equal(await page.evalJs('document.querySelector(".hnow .btn.y").getAttribute("href")'), `#/review/${film}`);
+  assert.equal(await page.evalJs('document.querySelector(".hnow .btn.y").getBoundingClientRect().bottom <= innerHeight'), true, 'its button is in the window');
   if (process.env.ASM_SHOTS_DIR) {
     const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
     (await import('node:fs')).writeFileSync(`${process.env.ASM_SHOTS_DIR}/newest-home-1280.png`, Buffer.from(data, 'base64'));

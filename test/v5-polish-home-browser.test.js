@@ -79,13 +79,16 @@ test('the polished screens', { skip, timeout: 540_000 }, async (t) => {
     await few.off(); // its answer must not reach the later screens
   });
 
-  await t.test('Videos: what did not go out stands first with the black button', async () => {
+  await t.test('Videos: the headline says what did not go out, and the newest row has the black button', async () => {
     for (const width of WIDTHS) {
       await page.size(width);
       await page.go('#/videos', 'document.querySelector(".vgrid a.vl") !== null');
       assert.match(await textOf(page, '.videos-page h1'), /did not go out/);
       assert.equal((await black(page)).length, 1);
       assert.equal(await page.evalJs('document.querySelector(".vgrid a.vl").classList.contains("y")'), true, 'it is the first row');
+      const days = await page.evalJs('[...document.querySelectorAll(".vgrid time")].map((d) => d.dateTime)');
+      assert.ok(days.length > 2, 'rows to compare');
+      assert.deepEqual(days, days.toSorted().reverse(), 'the newest first');
       assert.equal(await sideways(page), 0);
       await shot(`polish-videos-${width}`);
       await page.guards(width);
