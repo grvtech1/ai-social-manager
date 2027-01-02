@@ -6,7 +6,8 @@ import { localDate, parseJson } from '../core/util.js';
 
 const WINDOW_MS = 30 * 86_400_000;
 
-const normalTitle = (title) => String(title ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+// A title cut in the middle of an emoji comes out of SQLite with other halves than out of JSON: what is left of it is dropped.
+const normalTitle = (title) => String(title ?? '').toWellFormed().replace(/\uFFFD+/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
 /** Every earlier upload this one would repeat, newest first: [{ postId, url, publishedAt, same: 'title' | 'file' }]. */
 export function youtubeRepeats(db, { postId = '', title, sha256, now = Date.now() }) {
@@ -28,8 +29,15 @@ export function youtubeRepeats(db, { postId = '', title, sha256, now = Date.now(
 /** The newest of them, without the ones he let pass (`allowed`), or null. */
 export const youtubeDuplicate = (db, { allowed = [], ...video }) => youtubeRepeats(db, video).find((r) => !allowed.includes(r.postId)) ?? null;
 
-/** The uploads he let this post repeat. */
+/** What his yes covers: of these repeats the one he was told of (isIt) and every older one; none when he was told of none of them. */
+export function repeatsTold(repeats, isIt) {
+  const n = repeats.findIndex(isIt);
+  return n < 0 ? [] : repeats.slice(n).map((r) => r.postId);
+}
+
+/** The uploads he let this post repeat. A post he cancelled asks again. */
 export function repeatsAllowed(post) {
+  if (post?.state === 'cancelled') return [];
   const ids = parseJson(post?.options_json, {})?.repeatOf;
   return Array.isArray(ids) ? ids : [];
 }
@@ -37,6 +45,8 @@ export function repeatsAllowed(post) {
 const SAID = Object.freeze({ title: 'A video with this YouTube title is already on YouTube', file: 'This video file is already on YouTube' });
 /** The refusal in words. The Post screen reads the address and the day out of it (public/v5/features/post/fail.model.js). */
 export const repeatLine = (dup, timeZone) => `${SAID[dup.same]} (${dup.url ?? 'published'} on ${localDate(new Date(dup.publishedAt), timeZone)})`;
+/** Does this refusal name that upload? */
+export const namesRepeat = (line, { url }) => String(line ?? '').includes(`(${url ?? 'published'} on `);
 
 // A YouTube post in one of these can still be sent from the Post screen; in any other state it waits for its time, or is on its way or there.
 const NOT_SENT = new Set(['failed', 'missed', 'cancelled', 'held_for_review']);

@@ -7,6 +7,7 @@ import { PLAN as W } from '../../strings/en.post-plan.js';
 import { captionIssue } from './caption.model.js';
 import { coverChoices } from './cover.model.js';
 import { onKeys, whenLabel, whenParts } from './post.model.js';
+import { canStill } from './states.model.js';
 
 const P = STRINGS.post;
 const NAMES = new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' });
@@ -71,7 +72,7 @@ const still = (row, why) => ({ ...row, note: why, needs: false, fixed: true });
  */
 export function outLocks(itemState, states = [], rows = []) {
   const sent = states.filter((s) => s.sent).map((s) => s.key);
-  const left = states.some((s) => !s.sent) || rows.some((r) => r.canPost);
+  const left = states.some((s) => !s.sent) || canStill(rows);
   if (itemState !== 'published' || !sent.length || !left) return null;
   const values = { names: NAMES.format(sent.map((k) => P.platform[k])) };
   return Object.freeze({ caption: fmt(CHECK_POST.lock.caption, values), cover: fmt(CHECK_POST.lock.cover, values) });

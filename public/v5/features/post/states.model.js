@@ -140,7 +140,7 @@ export function postStates({ posts = [], approvals = [], versionId = null, curre
     const again = why && !text.say && act.primary?.kind === 'tryAgain' ? afterPost.says.again : text.todo;
     const said = act.primary?.kind === 'chooseTime' ? afterPost.says.missed : act.primary?.ask ? afterPost.says.missedTry : again;
     const waits = mayAgain && (exportOnly ? S.exportOnly : paused ? afterPost.says.againPaused : '');
-    const looked = lookedOf(row, { tz, now });
+    const looked = lookedOf(row, { tz, now, again: failed?.cause !== 'repeat' });
     const saidByLook = looked && said === afterPost.says.again; // what he saw on the platform already says what to press
     const todo = waits || (saidByLook || (why?.help && !text.say) ? '' : said);
     return [Object.freeze({ key, name: P.rowName[key], postId: row.id, state: row.state, sent, earlier, ...text, todo, act, why, looked })];
@@ -167,12 +167,15 @@ export const waitsForLimit = (why) => why.cause === 'limit' && why.wait;
 /** A failed post's row has the screen's black button (Try again or Connect again): the post bar's button is then not black. */
 export const rowLeads = (states, rows) => linesFor(states, rows).some((s) => Boolean(s.why) && (Boolean(s.why.connect) || s.why.hand || Boolean(s.why.fix) || (SENDS_AGAIN.includes(s.act.primary?.kind) && !waitsForLimit(s.why))));
 
+/** A platform can still take the video from here: now, or after one more step of his (fix). */
+export const canStill = (rows) => rows.some((r) => r.canPost || r.fix);
+
 /**
  * The screen then has no post button: there are posts to show and either no approval can be given any more (closed), or no
  * platform can take the video, none can be made ready here (fix) and no post still waits for him (open).
  */
 export const postingDone = (rows, states, closed = false) => states.length > 0
-  && (closed || (rows.every((r) => !r.canPost && !r.fix) && states.every((s) => !s.open)));
+  && (closed || (!canStill(rows) && states.every((s) => !s.open)));
 
 /** Done, and nothing left that a change to the cover or caption could reach. */
 export const settled = (rows, states, closed = false) => postingDone(rows, states, closed) && (closed || states.every((s) => s.sent));

@@ -2,7 +2,7 @@
 // wires the clicks. Every message is set through textContent; every markup string comes from the escaping views.
 import { api } from '../../../v2/core/dom.js';
 import { STRINGS, fmt } from '../../strings/en.js';
-import { platformRows, togglePlatform, keepOff, offKeys, mainAction, doneText, whenLabel, slotOnClick, slotFor } from './post.model.js';
+import { platformRows, repeatKey, togglePlatform, keepOff, offKeys, mainAction, doneText, whenLabel, slotOnClick, slotFor } from './post.model.js';
 import { fromDetail, headLine } from './post.data.js';
 import { homeDayNote, pickedFromHome } from './from-home.model.js';
 import { postingDone, settled, rowLeads } from './states.model.js';
@@ -71,7 +71,7 @@ export async function mount(view, route) {
   // open = the decision he pressed Change on (a row that needs him is open as well, plan.model.js)
   let st = { raw: null, data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, homeDay: '', homeFrom: '', busy: false, done: '', error: '', fbBusy: false,
     covers: null, coverPick: null, canWrite: null, coverStep: 'edit', coverPending: null, coverBusy: false, coverError: '', coverMaking: false,
-    tab: 'instagram', trial: '', repeatFor: '', typed: null, capStep: 'edit', capBusy: false, capError: '', notice: null, open: '', off: [], lost: false }; // off = the platforms he turned off here, repeatFor = the version he said goes to YouTube too
+    tab: 'instagram', trial: '', repeatFor: '', typed: null, capStep: 'edit', capBusy: false, capError: '', notice: null, open: '', off: [], lost: false }; // off = the platforms he turned off here, repeatFor = the repeat on YouTube he said yes to (repeatKey)
   const set = (patch) => { st = { ...st, ...patch }; };
   // W1.4: unsaved caption typing is kept in the browser and comes back when this video is opened again.
   const drafts = createDrafts({ storage: browserStorage() });
@@ -206,7 +206,7 @@ export async function mount(view, route) {
   });
 
   // ---- data ----
-  const rowsOf = (data) => keepOff(platformRows({ ...data.rowsInput, repeatOk: st.repeatFor === data.versionId }), st.off);
+  const rowsOf = (data) => keepOff(platformRows({ ...data.rowsInput, repeatOk: st.repeatFor === repeatKey(data) }), st.off);
   /** { coverPick, canWrite } from the one ai-picks request: the phone (false) gets no Undo; unknown (null) keeps the cover's own clear Undo. */
   async function readPicks(covers) {
     const { picks, canWrite } = await loadCoverPicks(api, id);
@@ -330,7 +330,7 @@ export async function mount(view, route) {
   const showWhere = () => { set({ open: 'where' }); drawPlan(); }; // an answer about Facebook came: its row is open, whatever he opened meanwhile
   /** "Send it to YouTube too": its title or its file is there already, and he wants it there all the same. Nothing is sent before the main button. */
   function sendToo() {
-    set({ repeatFor: st.data.versionId, off: st.off.filter((k) => k !== 'youtube'), done: '', error: '', open: 'where' });
+    set({ repeatFor: repeatKey(st.data), off: st.off.filter((k) => k !== 'youtube'), done: '', error: '', open: 'where' });
     set({ rows: rowsOf(st.data) });
     drawPlats(); drawWhen(); drawHead(); slip.draw();
     $('[data-pf="youtube"]')?.focus();

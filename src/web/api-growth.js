@@ -124,9 +124,9 @@ export function registerGrowth(router, ctx) {
     let at = null;
     if (b.date && b.time) at = zonedTimeToUtc(b.date, b.time, s.publishing.timezone).toISOString();
     // An Instagram Trial Reel (non-followers first): MANUAL or SS_PERFORMANCE, checked by schedulePublishing.
-    // youtubeRepeatOk: he was told that the title or the file is on YouTube already, and wants it there all the same.
-    const options = { ...(b.instagramTrial ? { instagram: { trial: String(b.instagramTrial) } } : {}), ...(b.youtubeRepeatOk === true ? { youtube: { repeatOk: true } } : {}) };
-    ok(res, { postIds: schedulePublishing(db, s, id, { platforms: b.platforms ?? getItem(db, id).targetPlatforms, at, mode: 'publish', actor: 'owner', options, expectedApprovalId: b.expectedApprovalId }) }, 201);
+    // youtubeRepeatOk: he was told that the title or the file is on YouTube already (youtubeRepeat.at: since when), and wants it there all the same.
+    const options = { ...(b.instagramTrial ? { instagram: { trial: String(b.instagramTrial) } } : {}), ...(typeof b.youtubeRepeatOk === 'string' ? { youtube: { repeatOk: b.youtubeRepeatOk } } : {}) };
+    ok(res, { postIds: schedulePublishing(db, s, id, { platforms: b.platforms ?? getItem(db, id).targetPlatforms, at, mode: 'publish', actor: req.viaPhone ? 'phone' : 'owner', options, expectedApprovalId: b.expectedApprovalId }) }, 201);
   });
   router.post('/api/content/:id/manual-post', async (req, res, { id }) => {
     const settings = getSettings();
@@ -157,7 +157,8 @@ export function registerGrowth(router, ctx) {
   router.post('/api/posts/:id/numbers', async (req, res, { id }) => ok(res, recordNumbers(db, id, await readJson(req)), 201));
   router.post('/api/posts/:id/retry', async (req, res, { id }) => {
     const repeatOk = (await readJson(req, 1_000))?.youtubeRepeatOk === true; // "Send it as a new video"
-    ok(res, retryPost(db, id, { settings: getSettings(), actor: req.viaPhone ? 'phone' : 'owner', repeatOk }));
+    const { upload_session_json: _, ...post } = retryPost(db, id, { settings: getSettings(), actor: req.viaPhone ? 'phone' : 'owner', repeatOk }); // never shown: it can hold an upload address (store.js contentDetail)
+    ok(res, post);
   });
   router.post('/api/posts/:id/cancel', async (req, res, { id }) => {
     // notOnAccount: his confirmed "it is not on my account" for a post waiting for his check (see cancelPost).

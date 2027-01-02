@@ -24,6 +24,7 @@ export const PLAN = Object.freeze({
   // The title or the file is on YouTube already (src/publishing/youtube-duplicate.js), said before he plans it.
   repeat: Object.freeze({
     title: 'A video with this YouTube title went out on {day}. Change the title under Caption, or send this one too.',
+    titleOut: 'A video with this YouTube title went out on {day}. Leave YouTube off, or send this one too.', // this one is out on another platform: its words stay
     file: 'This video file went out on YouTube on {day}. Leave YouTube off, or send it there again.',
     send: 'Send it to YouTube too',
     sure: 'It goes out too. The one from {day} stays on YouTube until you hide it there.',

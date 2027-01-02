@@ -71,8 +71,9 @@ export const afterPost = Object.freeze({
   checkPlatform: Object.freeze({ done: 'The app is looking at {name}. Nothing is sent. What it finds shows on this post when you open this screen again in a minute.' }),
   // What a look found, on the post's row (the server's own words are not shown).
   looked: Object.freeze({
-    notThere: 'The app looked at the platform. The video is not there. Nothing was sent. Press Try again to send it.',
-    partly: 'The app looked at the platform. Part of the upload is already there. Nothing was sent. Press Try again to continue it.',
+    notThere: 'The app looked at the platform. The video is not there. Nothing was sent.',
+    partly: 'The app looked at the platform. Part of the upload is already there. Nothing was sent.',
+    press: Object.freeze({ notThere: 'Press Try again to send it.', partly: 'Press Try again to continue it.' }),
     when: 'Looked {when}',
   }),
   sendAgain: Object.freeze({

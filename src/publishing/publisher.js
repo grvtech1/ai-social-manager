@@ -22,7 +22,7 @@ import { tunnelOrigin } from './share-listener.js';
 import { publicBaseOrigin } from '../core/local-tools.js';
 import { chosenCover, uploadableCover } from '../media/cover-choice.js';
 import { youtubeOutcome } from './youtube-outcome.js';
-import { repeatLine, repeatsAllowed, youtubeDuplicate, youtubeRepeats } from './youtube-duplicate.js';
+import { namesRepeat, repeatLine, repeatsAllowed, repeatsTold, youtubeDuplicate, youtubeRepeats } from './youtube-duplicate.js';
 import { adoptedProgress, checkEarlierUpload, keptForCheck } from './earlier-upload.js';
 import { PLATFORM_NAMES, holdMaybeLive, isDoubtful, knownOnYoutube, livePost, mayBeLive, maybeLiveHint, needsManualCheck, otherPostRefusal, publishJobRunning, publishJobWaiting, readSession, replacedWaysOut, stopChecks } from './post-check.js';
 import { parsePostUrl } from './post-url.js';
@@ -238,6 +238,7 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
   try {
   return db.tx(() => {
   const created = [];
+  let repeating = []; // the uploads on YouTube that this one repeats with his yes
   for (const platform of platforms) {
     if (!settings.publishing.platforms.includes(platform)) throw invalid(`${platform} is not enabled in Setup → Publishing`);
     if (!publishablePlatforms(item).includes(platform)) throw invalid(`${platform} is not selected for this video`);
@@ -252,11 +253,13 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
     if (live) throw conflict(`Already posted on ${platform}: ${live.remote_url}`, 'Duplicate publication is blocked. Create a new content item for a genuinely new video.');
     fbBlock = platform === 'facebook' ? facebookNotReady(db, contentId) : null;
     if (fbBlock) throw fbBlock.error;
-    // Said at the press, not by an upload that stops when its time has come. The automatic rules have nobody to ask: the upload itself stops.
+    // Said at the press, not by an upload that stops when its time has come. The automatic rules have nobody to ask and no yes of his: the upload itself stops.
     const repeats = platform === 'youtube' ? repeatsOf(db, approval, existing?.id) : [];
-    const repeatOf = options.youtube?.repeatOk ? repeats.map((r) => r.postId) : repeatsAllowed(existing); // a yes he gave this post before stays
+    const told = repeatsTold(repeats, (r) => r.publishedAt === options.youtube?.repeatOk); // one that went out after he was asked is not in his yes
+    const repeatOf = mode === 'auto' ? [] : [...new Set([...repeatsAllowed(existing), ...told])]; // a yes he gave this post before stays
+    if (repeatOf.length) repeating = repeatOf;
     const asks = repeats.find((r) => !repeatOf.includes(r.postId));
-    if (asks && mode !== 'auto') throw new AppError('youtube_repeat', repeatLine(asks, settings.publishing.timezone), { status: 409, hint: REPEAT_PLAN_HINT });
+    if (asks && mode !== 'auto') throw new AppError('youtube_repeat', repeatLine(asks, settings.publishing.timezone), { status: 409, hint: repeatPlanHint(item) });
     const postTrial = platform === 'instagram' ? trial : null;
     const optionsJson = postTrial ? JSON.stringify({ trial: postTrial }) : repeatOf.length ? JSON.stringify({ repeatOf }) : null;
     let postId;
@@ -294,7 +297,7 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
   }
   db.run('UPDATE content_items SET scheduled_at = ?, updated_at = ? WHERE id = ?', when.toISOString(), nowIso(), contentId);
   if (when.getTime() > Date.now() + 60_000) moveContent(db, contentId, 'scheduled', `Scheduled for ${when.toISOString()}`);
-  db.audit(actor, 'publish.schedule', contentId, { platforms, at: when.toISOString(), mode, ...(trial && platforms.includes('instagram') ? { instagramTrial: trial } : {}) });
+  db.audit(actor, 'publish.schedule', contentId, { platforms, at: when.toISOString(), mode, ...(trial && platforms.includes('instagram') ? { instagramTrial: trial } : {}), ...(repeating.length ? { repeatOf: repeating } : {}) });
   return created;
   });
   } catch (err) {
@@ -307,11 +310,15 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
 export function reschedule(db, settings, contentId, at) {
   const when = new Date(at);
   if (Number.isNaN(when.getTime()) || when.getTime() < Date.now() - 60_000) throw invalid('Choose a future time');
-  const posts = db.all("SELECT id, approval_id FROM posts WHERE content_id = ? AND state IN ('scheduled', 'missed')", contentId);
+  const waiting = db.all("SELECT id, approval_id, platform, state, options_json FROM posts WHERE content_id = ? AND state IN ('scheduled', 'missed')", contentId);
   const approval = activeApproval(db, contentId);
-  if (posts.some((p) => !approval || p.approval_id !== approval.id)) {
+  if (waiting.some((p) => !approval || p.approval_id !== approval.id)) {
     throw conflict('The approval behind these posts was revoked or replaced', 'Approve the current version, then publish it again.');
   }
+  // A missed YouTube post that repeats an upload there, without his yes, stays where it is: at the new time it would only stop. Its Post screen asks him.
+  const asks = (p) => (p.platform === 'youtube' && p.state === 'missed' ? repeatsOf(db, approval, p.id).find((r) => !repeatsAllowed(p).includes(r.postId)) : undefined);
+  const posts = waiting.filter((p) => !asks(p));
+  if (waiting.length && !posts.length) throw new AppError('youtube_repeat', repeatLine(asks(waiting[0]), settings.publishing.timezone), { status: 409, hint: repeatPlanHint(getItem(db, contentId)) });
   return db.tx(() => {
   for (const p of posts) {
     db.run("UPDATE jobs SET status = 'cancelled', updated_at = ? WHERE type = 'publish.post' AND status IN ('queued', 'paused') AND json_extract(payload_json, '$.postId') = ?", nowIso(), p.id);
@@ -397,7 +404,7 @@ export function cancelPost(db, postId, { notOnAccount = false, actor = 'owner' }
  * His Retry. A planned time still ahead is kept (the post goes on then, not at once); a YouTube upload planned more than
  * 15 minutes ahead with "upload early" on is sent now with that publish time, as Publish does. Without `settings` nothing
  * is sent early. One transaction: a failure part-way queues nothing.
- * `repeatOk`: his "Send it as a new video": the uploads on YouTube now that it repeats do not stop it.
+ * `repeatOk`: his "Send it as a new video": the upload that stopped it, which its row names, and the older ones do not stop it again.
  */
 export function retryPost(db, postId, { settings = null, actor = 'owner', idempotencyKey = null, repeatOk = false } = {}) {
   const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
@@ -420,7 +427,8 @@ export function retryPost(db, postId, { settings = null, actor = 'owner', idempo
   const ahead = planned > Date.now();
   const early = ahead && post.platform === 'youtube' && uploadsEarly(settings?.publishing?.youtube?.uploadEarlyWithPublishAt, planned);
   const hint = ahead ? 'Retry pressed: it goes on at its planned time.' : null;
-  const repeatOf = repeatOk && post.platform === 'youtube' ? repeatsOf(db, approval, postId).map((r) => r.postId) : null;
+  const told = repeatOk && post.platform === 'youtube' ? repeatsTold(repeatsOf(db, approval, postId), (r) => namesRepeat(post.last_error, r)) : [];
+  const repeatOf = told.length ? [...new Set([...repeatsAllowed(post), ...told])] : null;
   return db.tx(() => {
     stopChecks(db, postId);
     setPost(db, postId, { state: 'scheduled', scheduled_at: ahead ? post.scheduled_at : nowIso(), last_error: null, recovery_hint: hint, ...(manual ? { upload_session_json: null } : {}), ...(repeatOf ? { options_json: JSON.stringify({ ...parseJson(post.options_json, {}), repeatOf }) } : {}) });
@@ -635,7 +643,8 @@ export async function instagramCoverStep({ db, cover, postId, origin = tunnelOri
 }
 
 const REPEAT_HINT = 'Nothing was uploaded. Open its Post screen: "Send it as a new video" uploads it all the same. Two copies of one video get very few views, so hide the old one on YouTube then.';
-const REPEAT_PLAN_HINT = 'Nothing was scheduled. Change the YouTube title, leave YouTube out, or press "Send it to YouTube too" on its Post screen.';
+/** Once the video is out somewhere its title stays: a new one would end the approval that YouTube still needs. */
+const repeatPlanHint = (item) => `Nothing was scheduled. ${item.state === 'published' ? 'Leave' : 'Change the YouTube title, leave'} YouTube out, or press "Send it to YouTube too" on its Post screen.`;
 
 async function publishYoutube({ db, secrets, settings, post, pkg, render, cover, saveSession, log, heartbeat }) {
   // Scope gate: the stored account must have youtube.upload; read-only accounts were connected

@@ -10,9 +10,9 @@ import { findAction } from '../public/v5/features/post/after-post.model.js';
 import { sendsNow } from '../public/v5/features/post/details.model.js';
 import { failOf } from '../public/v5/features/post/fail.model.js';
 import { postHead } from '../public/v5/features/post/head.model.js';
-import { planRows } from '../public/v5/features/post/plan.model.js';
+import { outLocks, planRows } from '../public/v5/features/post/plan.model.js';
 import { fromDetail } from '../public/v5/features/post/post.data.js';
-import { mainAction, platformRows, togglePlatform } from '../public/v5/features/post/post.model.js';
+import { mainAction, platformRows, repeatKey, togglePlatform } from '../public/v5/features/post/post.model.js';
 import { platformsView } from '../public/v5/features/post/post.view.js';
 import { linesFor, postStates, rowLeads } from '../public/v5/features/post/states.model.js';
 import { statesView } from '../public/v5/features/post/states.view.js';
@@ -46,6 +46,22 @@ test('only an address of YouTube becomes a link; without one the reason still re
     assert.match(got.say, /went out on YouTube on 1 Dec/);
   }
   for (const address of ['https://youtu.be/OLDvideo001', 'https://youtube.com/watch?v=OLDvideo001']) assert.equal(why(`This video file is already on YouTube (${address} on 2026-12-01)`).link, address, 'a link he pasted himself');
+});
+
+test('a sentence of a platform that only looks like the app\'s own is read by the same rule, and a very long one does not hold the page', () => {
+  const sneaky = why(`Refused (https://youtu.be/other000001 on 2026-11-11). This video file is already on YouTube (${OLD} on 2026-12-01)`);
+  assert.deepEqual([sneaky.cause, sneaky.link], ['repeat', OLD]);
+  assert.notEqual(why(`This video file is already on YouTube (${OLD} on 2026-99-99)`).cause, 'repeat', 'not a day: the page still draws');
+  const from = performance.now();
+  why(`YouTube upload failed: ${'('.repeat(40_000)}`);
+  assert.ok(performance.now() - from < 500);
+});
+
+test('a look at the channel on that row says what it found, without sending him to a button that is not there', () => {
+  const looked = (part, over = {}) => states([row({ recovery_hint: `The app looked. Nothing was sent now. Press Try again if you want ${part}.`, ...over })])[0].looked.text;
+  assert.match(looked('to send it'), /The video is not there\. Nothing was sent\.$/);
+  assert.match(looked('it to go on'), /already there\. Nothing was sent\.$/);
+  assert.match(looked('to send it', { last_error: 'YouTube upload failed: backendError' }), /Press Try again to send it\.$/, 'where the button is there');
 });
 
 test('the row: one black button that leads on, the old video beside it, the rest under More', () => {
@@ -133,9 +149,27 @@ test('before it is planned: YouTube is off and says why, with one button; the ot
 test('the request says that he knows, only when he said so and YouTube is on', () => {
   const body = (rows) => mainAction({ rows, choice: 'now', tz: TZ, now: NOW, approvalId: 'a1' }).body;
   assert.deepEqual(body(rowsOf(data())), { platforms: ['instagram', 'facebook'], expectedApprovalId: 'a1' });
-  assert.deepEqual(body(rowsOf(data(), true)), { platforms: ['instagram', 'youtube', 'facebook'], youtubeRepeatOk: true, expectedApprovalId: 'a1' });
+  assert.deepEqual(body(rowsOf(data(), true)), { platforms: ['instagram', 'youtube', 'facebook'], youtubeRepeatOk: detail().youtubeRepeat.at, expectedApprovalId: 'a1' }, 'and which one he was told of');
   assert.equal(body(togglePlatform(rowsOf(data(), true), 'youtube')).youtubeRepeatOk, undefined, 'YouTube switched off again');
   assert.equal(body(rowsOf(data({ youtubeRepeat: null }), true)).youtubeRepeatOk, undefined, 'there is no repeat');
+});
+
+test('his yes belongs to this version and the upload he was told of', () => {
+  const keys = [data(), data({ youtubeRepeat: { same: 'title', at: '2026-12-01T10:00:00.000Z' } }), data({ version: { id: 'v3', package: {} } })].map(repeatKey);
+  assert.equal(new Set(keys).size, 3);
+  assert.equal(repeatKey(data()), keys[0]);
+});
+
+test('out on the others already: its title cannot be changed any more, so nothing opens the words and nothing sends him there', () => {
+  const out = (over = {}) => data({ item: { id: 'c1', state: 'published', targetPlatforms: ['instagram', 'youtube'] }, posts: [live('facebook'), live('instagram')], ...over });
+  const d = out();
+  const rows = rowsOf(d);
+  assert.deepEqual([youtube(rows).fix, youtube(rows).reason], ['repeat', 'A video with this YouTube title went out on 1 Dec. Leave YouTube off, or send this one too.']);
+  assert.ok(outLocks('published', d.states, rows)?.caption, 'a new version would end the OK that YouTube still needs');
+  assert.ok(outLocks('published', d.states, rowsOf(d, true)));
+  assert.match(youtube(rowsOf(out({ posts: [live('facebook'), row({ state: 'missed', last_error: null })] }))).reason, /Leave YouTube off/);
+  const over = out({ approvals: [] }); // its OK is gone for good: no main button, so no question either
+  assert.deepEqual([over.closed, youtube(rowsOf(over)).fix], [true, null]);
 });
 
 test('a post that missed its time and would be a repeat: his yes stands under Where, so only the main button sends it', () => {
@@ -147,7 +181,7 @@ test('a post that missed its time and would be a repeat: his yes stands under Wh
     assert.match(entry.todo, /shown under Where/);
     assert.deepEqual(offersFor({ offers: [{ key: 'p1@x', postId: 'p1', contentId: 'c1', platform: 'youtube' }] }, { contentId: 'c1', states: d.states, rows }), [], 'nor "Post it now"');
   }
-  assert.deepEqual(mainAction({ rows: yes, choice: 'now', tz: TZ, now: NOW, approvalId: 'a1' }).body.youtubeRepeatOk, true);
+  assert.equal(mainAction({ rows: yes, choice: 'now', tz: TZ, now: NOW, approvalId: 'a1' }).body.youtubeRepeatOk, detail().youtubeRepeat.at);
   const free = data({ posts: [row({ state: 'missed', last_error: null })], youtubeRepeat: null });
   assert.notEqual(linesFor(free.states, rowsOf(free))[0].act.primary, null, 'with no repeat its own buttons stay');
 });

@@ -44,8 +44,8 @@ const fromScript = (pkg) => Boolean(pkg) && !isRecordingOrigin(pkg);
 
 const WAITING = Object.freeze(['pending', 'scheduled', 'missed']); // the posts a new version cancels
 
-/** { same, day } of the video on YouTube that this one would repeat (the server's youtubeRepeat), or null. */
-const repeatOf = (found, tz) => (found ? Object.freeze({ same: found.same, day: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: tz }).format(new Date(found.at)) }) : null);
+/** { same, day, at, out } of the video on YouTube that this one would repeat (the server's youtubeRepeat), or null. at: his yes names it by that; out: this one is out elsewhere, so its title stays. */
+const repeatOf = (found, { tz, out }) => (found ? Object.freeze({ same: found.same, out, at: found.at, day: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: tz }).format(new Date(found.at)) }) : null);
 
 export function fromDetail({ detail, accounts = null, settings, ops = null, posts = [], now = Date.now() }) {
   const item = detail?.item ?? {};
@@ -66,6 +66,7 @@ export function fromDetail({ detail, accounts = null, settings, ops = null, post
     ...nextFreeSlot(posts, { contentId: item.id, now, time: usualTime, tz, plannedAt: item.scheduled_at ?? null, notBefore: Math.max(...waiting.map((k) => waits[k])) + AFTER_RESET_MS }),
     after: LIST.format(waiting.map((k) => P.platform[k])),
   }) : null;
+  const closed = approvalClosed(item.state ?? '', approvalId);
   const manual = manualOffers({ itemState: item.state ?? '', approvalId, renderId: detail?.render?.id ?? null, targets: Array.isArray(item.targetPlatforms) ? item.targetPlatforms : [], entries: states });
   return Object.freeze({
     id: item.id ?? null,
@@ -82,7 +83,7 @@ export function fromDetail({ detail, accounts = null, settings, ops = null, post
     gone: detail?.filmDeleted?.at ? detail.filmDeleted : null, // he deleted the file: no player, no export
     canExport: !detail?.filmDeleted && (exportOffered({ itemState: item.state ?? '', approvalId, renderId: detail?.render?.id ?? null, entries: states }) || manual.length > 0), // Export for a manual upload: also while a platform has no post of its own
     manual, // I posted it myself, on a platform with no post of its own
-    closed: approvalClosed(item.state ?? '', approvalId),
+    closed,
     pkg: detail?.version?.package ?? null,
     madeFromScript: fromScript(detail?.version?.package), // Post links back to Make for these; a video from his recording goes back to Edit only
     versionId: detail?.version?.id ?? null, // sent with a caption save: the server refuses it when another version came meanwhile
@@ -103,7 +104,7 @@ export function fromDetail({ detail, accounts = null, settings, ops = null, post
       posts: blockingPosts(posted, versionId),
       pkg: detail?.version?.package ?? null,
       held: Object.freeze(held),
-      repeat: repeatOf(detail?.youtubeRepeat, tz),
+      repeat: closed ? null : repeatOf(detail?.youtubeRepeat, { tz, out: item.state === 'published' && states.some((s) => s.sent) }), // closed: nothing can be sent any more
     }),
   });
 }

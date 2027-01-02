@@ -10,7 +10,7 @@ import { lostReply } from '../../core/write-guard.js';
 import { guardUnsaved } from '../record/leave.js';
 import { changeStep } from './caption.model.js';
 import { stoppedLine } from './decide.wire.js';
-import { settled } from './states.model.js';
+import { canStill, settled } from './states.model.js';
 import { addTags, askLines, buildPackage, changes, conflicts, drafted, goesTo, keepMine, lockOf, partNote, platformsOf, savedDetails, sentKeys, tagDraft, useSaved, values } from './details.model.js';
 import { paidLine, slipView, tagCount, tagListView } from './details.view.js';
 
@@ -27,7 +27,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
   const lock = () => lockOf({
     posts: detail()?.posts ?? [], itemState: detail()?.item?.state ?? '', stopped: Boolean(stoppedLine(detail())),
     settled: settled(state().rows, data().states, data().closed),
-    left: data().states.some((s) => !s.sent) || state().rows.some((r) => r.canPost),
+    left: data().states.some((s) => !s.sent) || canStill(state().rows),
   });
   const current = () => values(data().pkg, ui.draft);
   const torn = () => conflicts(data().pkg, ui).length > 0; // a saved value moved under his: he chooses before anything is saved
@@ -54,7 +54,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     const locked = lock();
     // Every platform has it: each post there is was sent, and no platform can still take one.
     const states = data().states;
-    const out = locked === BG.lock.posted && states.length > 0 && states.every((s) => s.sent) && !state().rows.some((r) => r.canPost);
+    const out = locked === BG.lock.posted && states.length > 0 && states.every((s) => s.sent) && !canStill(state().rows);
     $('#p-bg-body').innerHTML = String(slipView({
       ...ui, pkg: data().pkg, on: platformsOf(data().rowsInput), lock: locked, partly: partNote(data().states), sent: sentKeys(data().states), goes: goesTo(data().states, state().rows), out, exportOnly: Boolean(data().rules?.exportOnly),
       finished: Boolean(detail()?.keepsFinishedReel),

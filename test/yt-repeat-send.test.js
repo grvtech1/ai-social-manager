@@ -9,7 +9,7 @@ import { addVersion, approve, contentDetail, createContentItem, getVersion } fro
 import { newId } from '../src/core/util.js';
 import { claimNext } from '../src/jobs/queue.js';
 import { saveAccount } from '../src/publishing/oauth.js';
-import { publishPost, retryPost, schedulePublishing } from '../src/publishing/publisher.js';
+import { cancelPost, publishPost, reschedule, retryPost, schedulePublishing } from '../src/publishing/publisher.js';
 import { repeatLine, repeatToSay, youtubeDuplicate, youtubeRepeats } from '../src/publishing/youtube-duplicate.js';
 import { YOUTUBE_SCOPES } from '../src/publishing/youtube.js';
 import { getIdea } from '../src/research/ideas.js';
@@ -83,6 +83,13 @@ test('what is the same is named, the newest upload first, and the ones he let pa
   assert.equal(youtubeDuplicate(db, { ...mine, allowed: [a, b] }), null);
 });
 
+test('a title cut in the middle of an emoji is still the same title', async () => {
+  const { db } = await world('yt-again-emoji');
+  const cut = 'Made by a robot \u{1F916}'.slice(0, -1);
+  const old = earlier(db, { title: cut });
+  assert.deepEqual(youtubeRepeats(db, { title: cut }).map((r) => r.postId), [old]);
+});
+
 test('the refusal names the day of his own clock', () => {
   const late = { same: 'file', url: OLD, publishedAt: '2026-12-31T19:30:00.000Z' }; // 1 am on 1 Jan in India
   assert.equal(repeatLine(late, 'Asia/Kolkata'), `This video file is already on YouTube (${OLD} on 2027-01-01)`);
@@ -96,9 +103,65 @@ test('planning it: the repeat is said at the press, nothing is scheduled anywher
   const count = () => w.db.get('SELECT COUNT(*) AS n FROM posts WHERE content_id = ?', w.item.id).n;
   assert.throws(() => plan({}), (e) => e.status === 409 && e.code === 'youtube_repeat' && e.message.startsWith(`A video with this YouTube title is already on YouTube (${OLD} on `) && /^Nothing was scheduled\./.test(e.hint));
   assert.equal(count(), 0, 'Instagram was not scheduled on its own');
-  const ids = plan({ instagram: { trial: 'MANUAL' }, youtube: { repeatOk: true } });
+  const ids = plan({ instagram: { trial: 'MANUAL' }, youtube: { repeatOk: row(w.db, old).published_at } });
   const [ig, yt] = ids.map((id) => row(w.db, id));
   assert.deepEqual([JSON.parse(ig.options_json), JSON.parse(yt.options_json)], [{ trial: 'MANUAL' }, { repeatOf: [old] }], 'each platform keeps its own answer');
+  const noted = JSON.parse(w.db.get("SELECT details_json FROM audit_log WHERE action = 'publish.schedule' AND target = ?", w.item.id).details_json);
+  assert.deepEqual(noted.repeatOf, [old], 'the log says what he said yes to');
+});
+
+test('his yes is about what he was told of: one that went out while he looked at the screen is asked about by itself', async () => {
+  const w = await world('yt-again-told');
+  const old = earlier(w.db, { title: w.title });
+  const shown = repeatToSay(w.db, contentDetail(w.db, w.item.id)).at;
+  const [url, at] = ['https://www.youtube.com/shorts/newer000000', new Date(Date.now() - MIN).toISOString()];
+  const newer = earlier(w.db, { title: w.title, url, at });
+  const plan = (repeatOk) => schedulePublishing(w.db, w.settings, w.item.id, { platforms: ['youtube'], options: { youtube: { repeatOk } } });
+  assert.throws(() => plan(shown), (e) => e.code === 'youtube_repeat' && e.message.includes(url));
+  for (const no of [true, '', '9999', new Date().toISOString()]) assert.throws(() => plan(no), (e) => e.code === 'youtube_repeat', String(no));
+  const [id] = plan(repeatToSay(w.db, contentDetail(w.db, w.item.id)).at);
+  assert.deepEqual(JSON.parse(row(w.db, id).options_json), { repeatOf: [newer, old] }, 'the newest and the older ones: one question, not one for each');
+});
+
+test('a post he cancelled asks again, and the automatic rules never use his yes', async () => {
+  const w = await world('yt-again-cancel');
+  const old = earlier(w.db, { title: w.title });
+  const at = row(w.db, old).published_at;
+  const auto = { ...w.settings, publishing: { ...w.settings.publishing, mode: 'auto', auto: { ...w.settings.publishing.auto, enabled: true, maxPerDay: 5 } } };
+  const [id] = schedulePublishing(w.db, w.settings, w.item.id, { platforms: ['youtube'], options: { youtube: { repeatOk: at } } });
+  cancelPost(w.db, id);
+  assert.deepEqual(repeatToSay(w.db, contentDetail(w.db, w.item.id)), { same: 'title', at }, 'the screen asks');
+  assert.throws(() => schedulePublishing(w.db, w.settings, w.item.id, { platforms: ['youtube'] }), (e) => e.code === 'youtube_repeat');
+  schedulePublishing(w.db, w.settings, w.item.id, { platforms: ['youtube'], options: { youtube: { repeatOk: at } } });
+  w.db.run("UPDATE posts SET state = 'failed' WHERE id = ?", id);
+  assert.deepEqual(schedulePublishing(w.db, auto, w.item.id, { platforms: ['youtube'], mode: 'auto', actor: 'auto-rules' }), [id]);
+  assert.equal(row(w.db, id).options_json, null);
+});
+
+test('only the last 30 days count', async () => {
+  const { db } = await world('yt-again-days');
+  const ago = (days, url) => earlier(db, { title: 'Once a month', at: new Date(Date.now() - days * DAY).toISOString(), url });
+  const near = ago(29, 'https://www.youtube.com/shorts/days0000029');
+  ago(31, 'https://www.youtube.com/shorts/days0000031');
+  assert.deepEqual(youtubeRepeats(db, { title: 'Once a month' }).map((r) => r.postId), [near]);
+});
+
+test('a new time for the posts that missed theirs: a repeat he was not asked about stays where it is, the others move', async () => {
+  const w = await world('yt-again-move');
+  const ids = schedulePublishing(w.db, w.settings, w.item.id, { platforms: ['instagram', 'youtube'], at: new Date(Date.now() + DAY).toISOString() });
+  const old = earlier(w.db, { title: w.title });
+  const missed = (more = '') => w.db.run(`UPDATE posts SET state = 'missed'${more} WHERE content_id = ?`, w.item.id);
+  const at = new Date(Date.now() + 2 * DAY).toISOString();
+  const now = () => ids.map((id) => [row(w.db, id).state, row(w.db, id).scheduled_at === at]);
+  missed();
+  assert.equal(reschedule(w.db, w.settings, w.item.id, at).moved, 1);
+  assert.deepEqual(now(), [['scheduled', true], ['missed', false]]);
+  assert.equal(repeatToSay(w.db, contentDetail(w.db, w.item.id))?.same, 'title', 'Where goes on asking');
+  w.db.run("UPDATE posts SET state = 'published' WHERE id = ?", ids[0]);
+  w.db.run("UPDATE content_items SET state = 'published' WHERE id = ?", w.item.id);
+  assert.throws(() => reschedule(w.db, w.settings, w.item.id, at), (e) => e.code === 'youtube_repeat' && /^Nothing was scheduled\. Leave YouTube out, or press/.test(e.hint), 'alone it is said at the press, and its title is no way out any more');
+  w.db.run("UPDATE posts SET state = 'missed', options_json = ? WHERE id = ?", JSON.stringify({ repeatOf: [old] }), ids[1]);
+  assert.equal(reschedule(w.db, w.settings, w.item.id, at).moved, 1, 'with his yes it moves');
 });
 
 test('the same file under another title is a repeat too, said at the press in its own words', async () => {
@@ -121,17 +184,18 @@ test('the automatic rules ask nobody: they plan it as before, and the upload sto
 test('no repeat: nothing is asked, and a yes that was not needed leaves no mark', async () => {
   const w = await world('yt-again-none');
   earlier(w.db, { title: 'Something else' });
-  const [id] = schedulePublishing(w.db, w.settings, w.item.id, { platforms: ['youtube'], options: { youtube: { repeatOk: true } } });
+  const [id] = schedulePublishing(w.db, w.settings, w.item.id, { platforms: ['youtube'], options: { youtube: { repeatOk: new Date().toISOString() } } });
   assert.equal(row(w.db, id).options_json, null);
 });
 
-/** A post that was planned before the other video went out, so only the upload itself finds the repeat. */
-async function stopped(name, t, net) {
+/** A post that was planned before the other video went out (`before`: and one more, days ago), so only the upload itself finds the repeat. */
+async function stopped(name, t, { net, before = false } = {}) {
   const w = await world(name);
   const [id] = schedulePublishing(w.db, w.settings, w.item.id, { platforms: ['youtube'] });
+  const first = before ? earlier(w.db, { title: w.title, at: new Date(Date.now() - 5 * DAY).toISOString(), url: 'https://www.youtube.com/shorts/first000000' }) : null;
   const old = earlier(w.db, { title: w.title });
   const sent = fakeYoutube(t, net);
-  return { ...w, id, old, sent, post: await run(w, id) };
+  return { ...w, id, old, first, sent, post: await run(w, id) };
 }
 
 test('"Send it as a new video": Try again as it is stays stopped; his yes uploads it once, as he approved it', async (t) => {
@@ -154,7 +218,7 @@ test('"Send it as a new video": Try again as it is stays stopped; his yes upload
 
 test('his yes stays with the post: after a lost connection he is not asked again, and nothing stops it', async (t) => {
   const net = {};
-  const w = await stopped('yt-again-stays', t, net);
+  const w = await stopped('yt-again-stays', t, { net });
   const lost = async () => {
     net.down = true;
     assert.match((await run(w, w.id)).last_error, /^Network error/, 'it got past the guard');
@@ -184,6 +248,27 @@ test('his yes is about the uploads that were there when he gave it, not about a 
   assert.deepEqual(w.sent, []);
 });
 
+test('two earlier ones: the newest is named, and one yes covers both', async (t) => {
+  const w = await stopped('yt-again-two', t, { before: true });
+  assert.ok(w.post.last_error.includes(OLD));
+  retryPost(w.db, w.id, { settings: w.settings, repeatOk: true });
+  assert.deepEqual(JSON.parse(row(w.db, w.id).options_json), { repeatOf: [w.old, w.first] });
+  assert.equal((await run(w, w.id)).state, 'published');
+});
+
+test('"Send it as a new video" is about the upload its row names, and one that went out after that stops it again', async (t) => {
+  const w = await stopped('yt-again-named', t);
+  const [url, at] = ['https://www.youtube.com/shorts/newer000000', new Date(Date.now() - MIN).toISOString()];
+  const newer = earlier(w.db, { title: w.title, url, at });
+  retryPost(w.db, w.id, { settings: w.settings, repeatOk: true });
+  assert.deepEqual(JSON.parse(row(w.db, w.id).options_json), { repeatOf: [w.old] });
+  assert.ok((await run(w, w.id)).last_error.includes(url));
+  retryPost(w.db, w.id, { settings: w.settings, repeatOk: true });
+  assert.deepEqual(JSON.parse(row(w.db, w.id).options_json), { repeatOf: [w.old, newer] });
+  assert.equal((await run(w, w.id)).state, 'published');
+  assert.deepEqual(w.sent, [w.title]);
+});
+
 test('a yes changes nothing for the other platforms', async (t) => {
   const w = await world('yt-again-other');
   fakeYoutube(t);
@@ -194,36 +279,39 @@ test('a yes changes nothing for the other platforms', async (t) => {
 });
 
 test('the Post screen hears about it with the video: only while YouTube can still get it', async () => {
-  const w = await world('yt-again-say');
   const at = new Date(Date.now() - DAY).toISOString();
-  earlier(w.db, { title: w.title, at });
+  const made = await world('yt-again-say');
+  const w = { ...made, old: earlier(made.db, { title: made.title, at }) };
   const detail = (over = {}) => ({ item: { targetPlatforms: ['youtube'] }, version: getVersion(w.db, w.versionId), render: { video_sha256: w.sha }, posts: [], ...over });
   assert.deepEqual(repeatToSay(w.db, detail()), { same: 'title', at });
   assert.equal(repeatToSay(w.db, detail({ version: null })), null);
   assert.equal(repeatToSay(w.db, detail({ item: { targetPlatforms: ['instagram'] } })), null);
   for (const state of ['published', 'uploaded_private', 'scheduled', 'uploading']) assert.equal(repeatToSay(w.db, detail({ posts: [{ platform: 'youtube', state }] })), null, state);
-  for (const state of ['failed', 'missed', 'cancelled']) assert.notEqual(repeatToSay(w.db, detail({ posts: [{ platform: 'youtube', state }] })), null, state);
+  for (const state of ['failed', 'missed', 'cancelled', 'held_for_review']) assert.notEqual(repeatToSay(w.db, detail({ posts: [{ platform: 'youtube', state }] })), null, state);
+  const yes = (version_id) => repeatToSay(w.db, detail({ posts: [{ platform: 'youtube', state: 'failed', version_id, options_json: JSON.stringify({ repeatOf: [w.old] }) }] }));
+  assert.deepEqual([yes(w.versionId), yes('another')?.same], [null, 'title'], 'a yes he gave another version is not a yes to this one');
 });
 
-test('the routes: only an explicit true is a yes', async () => {
+test('the routes: to plan it his yes names the upload, to send it again it is an explicit true; the log says who pressed', async () => {
   const w = await world('yt-again-routes');
   const routes = {};
   const router = Object.fromEntries(['get', 'post', 'put', 'del'].map((m) => [m, (p, h) => { routes[`${m} ${p}`] = h; }]));
   registerGrowth(router, { db: w.db, secrets, getSettings: () => w.settings });
-  const call = async (name, params, body) => {
+  const call = async (name, params, body, more = {}) => {
     let out = null;
-    await routes[name](Readable.from(body === null ? [] : [Buffer.from(JSON.stringify(body))]), { writeHead() {}, end(b) { out = JSON.parse(b); } }, params);
+    await routes[name](Object.assign(Readable.from(body === null ? [] : [Buffer.from(JSON.stringify(body))]), more), { writeHead() {}, end(b) { out = JSON.parse(b); } }, params);
     return out.data;
   };
   const old = earlier(w.db, { title: w.title });
-  const publish = (more) => call('post /api/content/:id/publish', { id: w.item.id }, { platforms: ['youtube'], ...more });
-  for (const no of [{}, { youtubeRepeatOk: 'yes' }, { youtubeRepeatOk: 1 }]) await assert.rejects(publish(no), (e) => e.status === 409);
-  const { postIds: [id] } = await publish({ youtubeRepeatOk: true });
+  const publish = (more) => call('post /api/content/:id/publish', { id: w.item.id }, { platforms: ['youtube'], ...more }, { viaPhone: true });
+  for (const no of [{}, { youtubeRepeatOk: 'yes' }, { youtubeRepeatOk: 1 }, { youtubeRepeatOk: true }]) await assert.rejects(publish(no), (e) => e.status === 409);
+  const { postIds: [id] } = await publish({ youtubeRepeatOk: row(w.db, old).published_at });
+  assert.equal(w.db.get("SELECT actor FROM audit_log WHERE action = 'publish.schedule'").actor, 'phone');
   assert.deepEqual(JSON.parse(row(w.db, id).options_json), { repeatOf: [old] });
 
   const retry = async (body) => {
-    w.db.run("UPDATE posts SET state = 'failed', options_json = NULL WHERE id = ?", id);
-    await call('post /api/posts/:id/retry', { id }, body);
+    w.db.run("UPDATE posts SET state = 'failed', options_json = NULL, last_error = ?, upload_session_json = '{}' WHERE id = ?", repeatLine(youtubeDuplicate(w.db, { title: w.title }), 'UTC'), id);
+    assert.equal('upload_session_json' in await call('post /api/posts/:id/retry', { id }, body), false, 'an upload address is never shown');
     return JSON.parse(row(w.db, id).options_json);
   };
   assert.equal(await retry(null), null, 'the older screens send no body');

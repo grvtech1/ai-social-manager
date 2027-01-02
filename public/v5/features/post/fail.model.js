@@ -11,10 +11,13 @@ import { whenParts } from './post.model.js';
 
 const F = CHECK_POST.fail;
 const LONGEST = 200;
+const READ = 2000; // letters of a failure that are looked at: a platform can send pages of text
+// The app's own guard (youtube-duplicate.js repeatLine): the old video's address and the day it went out.
+const REPEAT = /\bis already on YouTube \((\S+) on (\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))\)/;
 
 // The first that fits wins: "caption is too long" is about words, not about the video's length.
 const CAUSES = Object.freeze([
-  ['repeat', /\bis already on YouTube \(\S+ on \d{4}-\d\d-\d\d\)/], // the app's own guard (youtube-duplicate.js repeatLine)
+  ['repeat', REPEAT],
   ['permission', /does not have (upload|publishing) permission|no permission to post|token lacks|insufficientPermissions|\(#200\)|Permissions error/i],
   ['page', /Page record is not valid/i],
   ['notConnected', /is not connected(?! \(expired\))/i],
@@ -75,7 +78,7 @@ const YOUTUBE_LINK = /^https:\/\/(?:(?:www\.|m\.)?youtube\.com|youtu\.be)\/[\w/?
 
 /** A repeat the app stopped: { say, link } from its own sentence. Until 2 Jan 2027 that one did not tell what was the same. link = the old video, or ''. */
 function repeatWords(message) {
-  const [, address, day] = /\((\S+) on (\d{4}-\d\d-\d\d)\)/.exec(message);
+  const [, address, day] = REPEAT.exec(message);
   const same = message.startsWith('A video with this YouTube title') ? 'title' : message.startsWith('This video file') ? 'file' : 'either';
   return { say: fmt(F.repeat[same], { day: WRITTEN_DAY.format(new Date(day)) }), link: YOUTUBE_LINK.test(address) ? address : '' };
 }
@@ -121,7 +124,7 @@ function failedAt(updatedAt, { tz, now }) {
  */
 export function failOf(row, { tz, now = Date.now(), out = false, byHand = false } = {}) {
   const hint = String(row?.recovery_hint ?? '');
-  const message = String(row?.last_error ?? '').trim() || (/could not process this upload/.test(hint) ? hint : '');
+  const message = (String(row?.last_error ?? '').trim() || (/could not process this upload/.test(hint) ? hint : '')).slice(0, READ);
   const name = STRINGS.post.platform[row?.platform] ?? '';
   const values = { name, section: settings.groups.accounts, slip: BG.title };
   const looked = /Nothing was sent now\./.test(hint); // the row's time is then the look, not the failure

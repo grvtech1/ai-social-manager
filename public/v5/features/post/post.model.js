@@ -50,7 +50,7 @@ function blockOf(key, { offered, enabled, accounts, media, posts, held, repeat, 
     if (fb.blocked) return { reason: fb.fix === 'review' ? postExtra.fbCut.row : fb.reason, fix: fb.fix, block: fb.fix }; // the button is on this screen
   }
   if (hold) return hold; // refused as it is: said last, his post offers it again
-  if (key === 'youtube' && repeat && !repeatOk) return { reason: fmt(PLAN.repeat[repeat.same], { day: repeat.day }), fix: 'repeat', block: 'repeat' };
+  if (key === 'youtube' && repeat && !repeatOk) return { reason: fmt(PLAN.repeat[repeat.out && repeat.same === 'title' ? 'titleOut' : repeat.same], { day: repeat.day }), fix: 'repeat', block: 'repeat' };
   return { reason: '', fix: null, block: '' };
 }
 
@@ -59,7 +59,7 @@ function blockOf(key, { offered, enabled, accounts, media, posts, held, repeat, 
  * fix 'make' = the Facebook version can be made here, 'review' = he must watch and confirm it first, 'repeat' = its title or its file is on
  * YouTube already: he says whether it goes out too (repeatOk; the row then carries repeatOk, and the request says so).
  * Input: targets (the video's platforms), enabled (Settings), accounts (GET /api/accounts), media { durationS, fbReady, fbNeedsReview },
- * posts (this version's posts), pkg (the current package, for the notes), repeat ({ same, day } or null).
+ * posts (this version's posts), pkg (the current package, for the notes), repeat ({ same, day, at, out } or null), repeatOk (his yes to that one).
  */
 export function platformRows({ targets = [], enabled = [], accounts = null, media = {}, posts = [], pkg = null, held = null, repeat = null, repeatOk = false }) {
   const ctx = { offered: offeredOf(targets), enabled, accounts, media, posts, held, repeat, repeatOk };
@@ -67,9 +67,12 @@ export function platformRows({ targets = [], enabled = [], accounts = null, medi
     const { reason, fix, block } = blockOf(key, ctx);
     const canPost = reason === '';
     const again = key === 'youtube' && canPost && Boolean(repeat && repeatOk);
-    return Object.freeze({ key, name: P.rowName[key], note: again ? fmt(PLAN.repeat.sure, { day: repeat.day }) : noteOf(key, pkg), canPost, on: canPost, reason, fix, block, ...(again ? { repeatOk: true } : {}) });
+    return Object.freeze({ key, name: P.rowName[key], note: again ? fmt(PLAN.repeat.sure, { day: repeat.day }) : noteOf(key, pkg), canPost, on: canPost, reason, fix, block, ...(again ? { repeatOk: repeat.at } : {}) });
   }));
 }
+
+/** What his yes to a repeat is about: this version, and the upload he was told of. */
+export const repeatKey = ({ versionId, rowsInput }) => `${versionId} ${rowsInput.repeat?.at}`;
 
 /** New rows with platform `key` switched; a row that cannot post stays Off. */
 export const togglePlatform = (rows, key) => Object.freeze(rows.map((r) => (r.key === key && r.canPost ? Object.freeze({ ...r, on: !r.on }) : r)));
@@ -132,7 +135,8 @@ export function mainAction({ rows, choice = 'slot', slot = null, picked = null, 
   if (!approvalId) return off(noOk);
   const req = buildPublishRequest({ choice, slot, picked, platforms: keys, trial: keys.includes('instagram') ? trial : null, tz, now });
   if (req.error) return off(REQUEST_ERRORS[req.field] ?? req.error);
-  const again = rows.some((r) => r.repeatOk && keys.includes(r.key)) ? { youtubeRepeatOk: true } : {};
+  const repeat = rows.find((r) => r.repeatOk && keys.includes(r.key));
+  const again = repeat ? { youtubeRepeatOk: repeat.repeatOk } : {};
   return Object.freeze({ label, disabled: false, reason: '', mode, body: Object.freeze({ ...req.body, ...again, expectedApprovalId: approvalId }) });
 }
 
