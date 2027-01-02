@@ -109,6 +109,16 @@ test('a repeat on YouTube: the Post screen says what is the same, and one button
     await click(page, '#post-go');
     await page.wait('document.querySelector("#post-done")?.textContent.startsWith("Scheduled for Instagram and YouTube")');
     assert.deepEqual(posts(seed.ready), { instagram: { state: 'scheduled', options: null }, youtube: { state: 'scheduled', options: { repeatOf: [seed.old[1]] } } });
+
+    // His yes was for that press: after a cancel, with the page still open, Where asks again.
+    const cancel = '[data-after=cancelPost][data-key=youtube]';
+    await page.evalJs(`(() => { const more = document.querySelector('${cancel}').closest('details'); if (more) more.open = true; })()`);
+    await click(page, cancel);
+    await page.wait('document.querySelector(".pa-step [data-after=go]") !== null');
+    await answer(page, '[data-after=go]');
+    await page.wait('document.querySelector("[data-repeat]") !== null');
+    assert.equal(posts(seed.ready).youtube.state, 'cancelled');
+    assert.equal(await page.evalJs('document.querySelector("[data-pf=youtube]")?.getAttribute("aria-checked") === "true"'), false, 'YouTube is off until he says yes again');
   });
 
   await t.test('the other one went out while this page was open: nothing is planned, and Where asks now', async () => {

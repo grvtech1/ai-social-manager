@@ -133,14 +133,15 @@ export function postStates({ posts = [], approvals = [], versionId = null, curre
     const failed = row.state === 'failed' ? whyFailed(row, accounts?.[key], { tz, now, out: itemState === 'published', byHand }) : null;
     const act = mayAgain && exportOnly ? withoutSend(offered) : failed?.cause === 'repeat' ? asNew(offered) : offered;
     // Where Choose a new time is a button of this row, the line points at it instead of at "below".
-    // Export only: no button sends it again, so nothing here says to try again. A sign-in still has its own button.
-    const why = failed && mayAgain && exportOnly && !failed.connect ? Object.freeze({ ...failed, help: '' }) : failed;
+    // Export only, or a repeat whose OK is gone: no button sends it again, so nothing here says to. A sign-in still has its own button.
+    const noSend = failed?.cause === 'repeat' ? act.primary?.kind !== 'sendNew' : mayAgain && exportOnly && !failed?.connect;
+    const why = failed && noSend ? Object.freeze({ ...failed, help: '' }) : failed;
     // What helps for this cause stands where the general line stood; with no such help, or about something else, the line stays.
     // A failed post that can be sent again says that one way, the one its button is for.
     const again = why && !text.say && act.primary?.kind === 'tryAgain' ? afterPost.says.again : text.todo;
     const said = act.primary?.kind === 'chooseTime' ? afterPost.says.missed : act.primary?.ask ? afterPost.says.missedTry : again;
     const waits = mayAgain && (exportOnly ? S.exportOnly : paused ? afterPost.says.againPaused : '');
-    const looked = lookedOf(row, { tz, now, again: failed?.cause !== 'repeat' });
+    const looked = lookedOf(row, { tz, now, again: [act.primary, act.secondary].some((a) => ['tryAgain', 'sendAgain'].includes(a?.kind)) });
     const saidByLook = looked && said === afterPost.says.again; // what he saw on the platform already says what to press
     const todo = waits || (saidByLook || (why?.help && !text.say) ? '' : said);
     return [Object.freeze({ key, name: P.rowName[key], postId: row.id, state: row.state, sent, earlier, ...text, todo, act, why, looked })];
@@ -159,7 +160,7 @@ const asNew = (act) => (act.primary?.kind === 'tryAgain' ? Object.freeze({ ...ac
  */
 export const linesFor = (states, rows) => Object.freeze(states.map((s) => {
   const row = rows.find((r) => r.key === s.key);
-  return s.again && (!row?.canPost || row.repeatOk) && !HELD.has(row?.block) ? Object.freeze({ ...s, todo: S.blocked, act: withoutSend(s.act) }) : s;
+  return s.again && (!row?.canPost || row.repeatOk) && !HELD.has(row?.block) ? Object.freeze({ ...s, todo: S.blocked, act: withoutSend(s.act), looked: s.looked && Object.freeze({ ...s.looked, text: s.looked.found }) }) : s;
 }));
 
 /** A used-up limit: nothing on the row helps now, the time offered below is after it. */

@@ -378,6 +378,7 @@ export async function mount(view, route) {
     try {
       await calls.publish(id, a.body);
       if (!here()) return;
+      set({ repeatFor: '' }); // his yes to a repeat on YouTube was for this press
       try {
         await load();
         set({ done: doneText({ platforms: a.body.platforms, mode: a.mode, when, trial: a.body.instagramTrial ?? null }) });

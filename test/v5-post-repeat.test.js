@@ -76,7 +76,11 @@ test('the row: one black button that leads on, the old video beside it, the rest
 
 test('no send button where nothing may be sent: export only, or an OK that is gone', () => {
   assert.equal(states([row()], { exportOnly: true })[0].act.primary, null);
-  assert.equal(states([row()], { currentApprovalId: null, itemState: 'review_required' })[0].act.primary, null);
+  const gone = states([row()], { currentApprovalId: null, itemState: 'review_required' })[0];
+  assert.deepEqual([gone.act.primary, gone.why.help], [null, ''], 'nor the advice to press it');
+  const closed = states([row(), live('instagram')], { currentApprovalId: null, approvals: [] }).find((e) => e.key === 'youtube');
+  assert.deepEqual([closed.act.primary, closed.why.help], [null, ''], 'out elsewhere, and no OK can be given any more');
+  assert.match(closed.why.say, /A video with the same YouTube title/, 'why it did not go out stays');
   const paused = states([row()], { paused: true })[0];
   assert.equal(paused.act.primary.kind, 'sendNew');
   assert.match(paused.todo, /^Publishing is paused\./);
@@ -182,6 +186,9 @@ test('a post that missed its time and would be a repeat: his yes stands under Wh
     assert.deepEqual(offersFor({ offers: [{ key: 'p1@x', postId: 'p1', contentId: 'c1', platform: 'youtube' }] }, { contentId: 'c1', states: d.states, rows }), [], 'nor "Post it now"');
   }
   assert.equal(mainAction({ rows: yes, choice: 'now', tz: TZ, now: NOW, approvalId: 'a1' }).body.youtubeRepeatOk, detail().youtubeRepeat.at);
+  const looked = data({ posts: [row({ last_error: 'YouTube upload failed: backendError', recovery_hint: 'The app looked. Nothing was sent now. Press Try again if you want to send it.' })] });
+  assert.match(looked.states[0].looked.text, /Press Try again to send it\.$/);
+  assert.match(linesFor(looked.states, rowsOf(looked))[0].looked.text, /The video is not there\. Nothing was sent\.$/, 'nor the advice to press a button that is not there');
   const free = data({ posts: [row({ state: 'missed', last_error: null })], youtubeRepeat: null });
   assert.notEqual(linesFor(free.states, rowsOf(free))[0].act.primary, null, 'with no repeat its own buttons stay');
 });

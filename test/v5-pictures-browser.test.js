@@ -292,7 +292,7 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
     const id = ids.failed;
     model.detail[id] = { ...model.detail[id], state: 'review', spec: null, caption: null, slideFiles: [], slideText: [], slides: 0, lastError: null };
     await page.size(1440);
-    await page.go(`#/pictures/${id}`, 'document.querySelector(".pic-frame.is-empty") !== null');
+    await page.go(`#/pictures/${id}`, 'document.querySelector(".pic-frame.is-empty") !== null && document.querySelector(".pic-side") !== null'); // the page that still loads has an empty frame too, but no words beside it
     assert.match(await textOf(page, '.pic-side'), /No caption is saved for this post\./);
     assert.equal(await page.evalJs('document.querySelector(".pic-main").disabled'), true);
     assert.match(await textOf(page, '.pic-bar-why'), /no saved text, so it cannot be approved or posted/);

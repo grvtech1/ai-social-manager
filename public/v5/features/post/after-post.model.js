@@ -103,9 +103,9 @@ function mainActions(row, say, { currentApprovalId = null, canMove = false } = {
 const LOOKED = Object.freeze([[/Nothing was sent now\. Press Try again if you want to send it\.$/, 'notThere'], [/Nothing was sent now\. Press Try again if you want it to go on\.$/, 'partly']]);
 
 /**
- * What his "Check the platform" found, for the row of a post that still waits for him: { text, when } or null. Plain words by what was found;
+ * What his "Check the platform" found, for the row of a post that still waits for him: { text, found, when } or null. Plain words by what was found;
  * `when` = 'Looked Today 9:30 am' (the post's last change, in the publishing time zone). The server's own sentence is never shown.
- * again: Try again is a button of the row, so its words may send him there.
+ * again: Try again is a button of the row, so its words may send him there; found = the same words without that.
  */
 export function lookedOf(row, { tz, now = Date.now(), again = true } = {}) {
   if (!['failed', 'needs_reconciliation'].includes(row?.state) || typeof row.recovery_hint !== 'string') return null;
@@ -114,7 +114,7 @@ export function lookedOf(row, { tz, now = Date.now(), again = true } = {}) {
   const ms = Date.parse(row.updated_at ?? '');
   const at = Number.isFinite(ms) ? whenLabel(localParts(ms, tz), { now, tz }) : '';
   const L = afterPost.looked;
-  return Object.freeze({ text: again ? `${L[found[1]]} ${L.press[found[1]]}` : L[found[1]], when: at ? L.when.replace('{when}', at) : 'Looked' });
+  return Object.freeze({ text: again ? `${L[found[1]]} ${L.press[found[1]]}` : L[found[1]], found: L[found[1]], when: at ? L.when.replace('{when}', at) : 'Looked' });
 }
 
 /** The action of this kind on this platform's row, or null. */

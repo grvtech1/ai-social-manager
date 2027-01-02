@@ -57,7 +57,7 @@ export const afterPost = Object.freeze({
     chooseTitle: 'Choose a new time',
     day: 'Day',
     clock: 'Time ({tz})',
-    hint: 'This moves every waiting post of this video. Times are in {tz}.',
+    hint: 'This moves the waiting posts of this video. Times are in {tz}.',
     save: 'Save the new time',
     keep: 'Keep it as it is',
     pick: 'Choose a day and a time.',
