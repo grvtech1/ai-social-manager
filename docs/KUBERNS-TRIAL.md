@@ -92,7 +92,7 @@ The worker exits after one job or two hours. It needs FFmpeg, FFprobe, Windows
 speech synthesis and the app's usual minimum of 3 GB free on the output drive.
 
 On the trial home screen open **Edit & preview**, choose the card style, captions
-and sound effects, then press **Render on laptop** once the laptop is connected.
+and sound effects, then press **Make preview on laptop** once the laptop is connected.
 The worker saves a 540 × 960 MP4 in a new session folder under
 `AI-PopUp-Previews` in the user's home folder. It uses the bundled English scripts
 and a synthetic Windows voice. The file stays on the laptop. Visual planning,

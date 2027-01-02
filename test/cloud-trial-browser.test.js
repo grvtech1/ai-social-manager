@@ -78,7 +78,7 @@ test('hybrid workspace: real script, draft and navigation from a phone, then a d
   await wait("document.querySelector('.bridge [role=status]').textContent.includes('Waiting for the laptop')");
   const claimed = await worker({action:'poll'});
   assert.equal(claimed.style,'neo');
-  await wait("document.querySelector('.bridge [role=status]').textContent.includes('Rendering on the laptop')");
+  await wait("document.querySelector('.bridge [role=status]').textContent.includes('Making the preview on your laptop')");
   await worker({action:'saved',lease:claimed.lease});
   await wait("document.querySelector('.bridge [role=status]').textContent.includes('Saved on the laptop')");
   assert.equal(await evalJs("document.querySelector('#render-local').disabled"),true);

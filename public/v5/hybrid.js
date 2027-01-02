@@ -20,15 +20,15 @@ function bar(name) {
 const page = (v,body) => { v.innerHTML=String(html`<section class="bridge">${body}</section>`);v.removeAttribute('aria-busy'); };
 async function home(v) {
   const items = await api('GET','/api/content');
-  page(v,html`<h1>Choose a video</h1><p>Try an opening, set captions and render a card preview on your laptop. Personal files, AI services and posting stay off.</p>
+  page(v,html`<h1>Choose a video</h1><p>Try an opening, set captions and make a card preview on your laptop. Personal files, AI services and posting stay off.</p>
   <div class="projects">${items.map(item=>html`<article><small>Sample · ${item.language}</small><h2>${item.title}</h2>
     <a class="btn k" href="#/script/${item.id}">Script</a>
     <a class="btn" href="#/make/${item.id}">Make</a>
     <a class="btn" href="#/preview/${item.id}">Edit &amp; preview</a></article>`)}</div>`);
 }
-const states={idle:'',busy:'Another video is rendering.',waiting:'Waiting for the laptop…',running:'Rendering on the laptop…',
+const states={idle:'',busy:'Another preview is in progress.',waiting:'Waiting for the laptop…',running:'Making the preview on your laptop…',
   expired:'Connection lost. Check the laptop before trying again.',changed:'The script changed. Request a fresh preview.',
-  failed:'Render failed. Check the laptop window.',saved:'Saved on the laptop in AI-PopUp-Previews.'};
+  failed:'The preview could not be made. Check the laptop window.',saved:'Saved on the laptop in AI-PopUp-Previews.'};
 async function preview(v,{rest:[id]}) {
   const base='/api/content/'+encodeURIComponent(id);
   const info=await api('GET',base);
@@ -36,7 +36,7 @@ async function preview(v,{rest:[id]}) {
   let status, busy=false, alive=true, sequence=0;
   page(v,html`<a href="#/script/${id}">Back to script</a><h1>${info.item.title}</h1>
     <p>Card preview with a synthetic Windows voice. Planned footage and 3D shots are not included. The file stays on the laptop.</p>
-    <section class="controls"></section><p role="status"></p><button class="btn k" id="render-local" disabled>Render on laptop</button>`);
+    <section class="controls"></section><p role="status"></p><button class="btn k" id="render-local" disabled>Make preview on laptop</button>`);
   const panel=v.querySelector('.controls'), message=v.querySelector('[role=status]'), render=v.querySelector('#render-local');
   function controls(){
     const pkg=draft.project.package, ed=pkg.editSettings ?? {};
