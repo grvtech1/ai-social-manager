@@ -1,6 +1,6 @@
 // App v5 My videos: every video under exactly one of five tabs, with the honest words of its chip and its one next action.
 // The stages are the shared status model's; only the split into tabs is this screen's own. Pure and immutable: no DOM, no network.
-import { failures, makingJobs, newestFirst, stage as stageOf } from '../../../v2/shared/status-model.js';
+import { failures, makingJobs, stage as stageOf } from '../../../v2/shared/status-model.js';
 import { columnOf, linkOf } from '../home/board.model.js';
 import { doingOf } from '../home/side.model.js';
 import { STRINGS, fmt } from '../../strings/en.js';
@@ -91,13 +91,22 @@ export function rowFacts(video) {
 /** The tab a video is under: Home asks here what "needs you" means, so the two screens can only agree. */
 export const tabOf = (video) => placeOf(video, false).tab;
 
+/** The post a failure is about ('check': the one that waits for his look); undefined for a video that could not be made. */
+export const failingPost = (video, failure) => video.posts.find((p) => p.platform === failure.platform && (failure.fix !== 'check' || p.manualCheck));
+
+/** When the video last changed, or a post only he can fix did when that came later. */
+const changedAt = (video) => failures(video).filter((f) => f.oneTap).map((f) => failingPost(video, f)?.updatedAt ?? '').reduce((a, b) => (a > b ? a : b), video.updatedAt);
+
+/** The newest first, here and on Home: what stopped weeks ago must not stand above the film that came in last night. */
+export const lastChangedFirst = (videos) => videos.map((v) => ({ v, at: changedAt(v) })).sort((a, b) => (a.at > b.at ? -1 : a.at < b.at ? 1 : 0)).map((x) => x.v);
+
 /** The day a row shows: when it was posted ('' when no post row says), when it goes out, else when it last changed. */
 function whenOf(video, tab) {
   const published = video.posts.filter((p) => p.state === 'published').map((p) => p.publishedAt).filter(Boolean);
   if (tab === 'posted') return published.reduce((a, b) => (a > b ? a : b), '');
   const planned = video.posts.filter((p) => PLANNED.has(p.state)).map((p) => p.scheduledAt).filter(Boolean);
   if (tab === 'ready' && planned.length) return planned.reduce((a, b) => (a < b ? a : b));
-  return video.updatedAt;
+  return changedAt(video);
 }
 
 /** What stands on a piece, in words: its row says it before it is set aside. */
@@ -158,12 +167,11 @@ export function videosPage(videos = [], { tab = '', search = '', shown = PAGE, w
   const matches = (v) => !q || v.title.toLowerCase().includes(q);
   const found = videos.filter((v) => stageOf(v) !== null && matches(v));
   const away = aside.filter(matches).toSorted((a, b) => String(b.aside.at).localeCompare(String(a.aside.at)));
-  const rows = newestFirst(found).map((v) => toRow(v, workerPaused));
+  const rows = lastChangedFirst(found).map((v) => toRow(v, workerPaused));
   const tabs = Object.freeze(TAB_KEYS.map((key) => Object.freeze({ key, label: V.tab[key], count: rows.filter((r) => r.tab === key).length })));
   const open = tabToShow(tabs, tab, q !== '');
   const mine = rows.filter((r) => r.tab === open);
-  // Posted goes by day. Elsewhere a red mark stands first (the sort is stable: the others keep their order).
-  const sorted = open === 'posted' ? mine.toSorted((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0)) : mine.toSorted((a, b) => (b.tone === 'bad') - (a.tone === 'bad'));
+  const sorted = open === 'posted' ? mine.toSorted((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0)) : mine; // Posted goes by the day it was posted
   return Object.freeze({
     old: Object.freeze(q ? [] : rows.filter((r) => r.old)), aside: Object.freeze(away.map((v) => Object.freeze({ id: v.id, title: v.title, lang: v.lang, href: rowFacts(v).href, date: inWords(DAY, v.updatedAt) }))),
     total: rows.length, needs: tabs.find((t) => t.key === 'needs').count, notOut: rows.filter((r) => r.notOut).length, searching: q !== '', tab: open, tabs, count: mine.length, hidden: Math.max(0, mine.length - shown), groups: groupsOf(sorted.slice(0, shown), open),

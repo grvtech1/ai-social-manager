@@ -21,8 +21,8 @@ const imports = /(?<!['"])\b(?:import\s*(?:\(\s*)?|from\s*)['"]([^'"]+)['"]/g;
 
 // These imports are the shared status rules. Pin the exact binding and owner, never a general exception.
 const existing = new Map([
-  ['v5/features/videos/videos.model.js', "import { failures, makingJobs, newestFirst, stage as stageOf } from '../../../v2/shared/status-model.js';"],
-  ['v5/features/home/next.model.js', "import { failures, nextAction, newestFirst, stage as stageOf } from '../../../v2/shared/status-model.js';"], // what needs him: the shared order
+  ['v5/features/videos/videos.model.js', "import { failures, makingJobs, stage as stageOf } from '../../../v2/shared/status-model.js';"],
+  ['v5/features/home/next.model.js', "import { failures, nextAction, stage as stageOf } from '../../../v2/shared/status-model.js';"], // what needs him: the shared kinds, and the order of the scripts
   ['v5/features/record/chooser.model.js', "import { stage, newestFirst } from '../../../v2/shared/status-model.js';"], // which scripts wait for his recording: the shared stage rule
   ['v5/features/comments/comments.model.js', "import { formatHash } from '../../../v2/core/route-parse.js';"], // the address of a comment's own page: the shared address rule (pure)
   ['v5/features/post/post.data.js', "import { currentApproval } from '../../../v2/features/videos/publishing.model.js';"],

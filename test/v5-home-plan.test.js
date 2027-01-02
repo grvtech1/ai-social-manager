@@ -35,11 +35,18 @@ test('the videos of the two are the same: every video of the tab is offered as a
 
 test('the card is in no list; each list holds one kind of thing and counts the rest of it', () => {
   const plan = homePlan({ videos: mixed() });
-  assert.equal(plan.first.id, 'live');
-  assert.deepEqual([ids(plan.needs), plan.needs.count], [['bad', 'c1'], 4]);
-  assert.deepEqual([ids(plan.ready), plan.ready.count], [['r1', 'r2'], 2]);
+  assert.equal(plan.first.id, 'r1');
+  assert.deepEqual([ids(plan.needs), plan.needs.count], [['live', 'bad'], 5]);
+  assert.deepEqual([ids(plan.ready), plan.ready.count], [['r2'], 1]);
   assert.deepEqual([ids(plan.ideas), plan.ideas.count], [['s1', 's2'], 4]);
   assert.ok(Object.isFrozen(plan) && Object.isFrozen(plan.needs));
+});
+
+test('what needs him is in the order of the Videos tab: the card, when it is a need, is the first row there', () => {
+  const needs = mixed().filter((v) => tabOf(v) === 'needs');
+  const rows = videosPage(needs, { tab: 'needs' }).groups.flatMap((g) => g.rows).map((r) => r.id);
+  assert.deepEqual(nextItems({ videos: needs, limit: 50 }).map((i) => i.id), rows);
+  assert.equal(homePlan({ videos: needs }).first.id, rows[0]);
 });
 
 test('only scripts: nothing needs him, the oldest script is the next idea', () => {
@@ -88,6 +95,6 @@ test('a stop he put off keeps its row, however many videos wait', () => {
   const videos = videosOf([item('b', 'review_required', 2), item('c', 'review_required', 3), item('d', 'review_required', 4)]);
   const first = homePlan({ videos, stopped: true });
   const next = homePlan({ videos, stopped: true, later: [first.first.key] });
-  assert.equal(next.first.id, 'b');
+  assert.equal(next.first.id, 'd');
   assert.deepEqual([ids(next.needs), next.needs.count, next.needsTotal], [['c', 'stopped'], 3, 3]);
 });

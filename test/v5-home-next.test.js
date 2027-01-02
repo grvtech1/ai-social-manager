@@ -1,8 +1,8 @@
-// App v5 Home: what needs him now, in order. A stop and failures come first, then the shared nextAction() order of the status model
-// (ready, review, record). The old Home read the board's columns left to right, so a ready script beat an approved video.
+// App v5 Home: what needs him now, in order. A stop comes first, then everything that waits for him, the newest first (the order of the Videos tab
+// "Needs you"), then the scripts. Failures used to come first and the oldest check before the newest, so a film that came in last night was nowhere on Home.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildVideos, nextAction, snapshot } from '../public/v2/shared/status-model.js';
+import { buildVideos, snapshot } from '../public/v2/shared/status-model.js';
 import { STOPPED_ID, nextItems, stillLater } from '../public/v5/features/home/next.model.js';
 
 const item = (id, state, day = 1, over = {}) => ({ id, title: `Clip ${id}`, state, updated_at: `2026-12-${String(day).padStart(2, '0')}T10:00:00Z`, current_version_id: `ver_${id}`, ...over });
@@ -10,29 +10,38 @@ const post = (id, state, over = {}) => ({ id: `p_${id}_${state}`, content_id: id
 const videosOf = (items, posts = []) => buildVideos({ items, posts });
 const order = (videos, opts) => nextItems({ videos, limit: 20, ...opts }).map((i) => `${i.kind}:${i.id}`);
 
-test('an approved video beats one to check, which beats a ready script (the columns left to right said the opposite)', () => {
-  const videos = videosOf([item('script', 'scripted', 9), item('check', 'review_required', 8), item('ready', 'approved', 1)]);
-  assert.deepEqual(order(videos), ['ready:ready', 'review:check', 'record:script']);
+test('a film that came in last night is the first thing, above the failures of last month and an approved video of weeks ago', () => {
+  const failures = Array.from({ length: 10 }, (_, i) => item(`bad${i}`, 'failed', i + 1));
+  const checks = Array.from({ length: 5 }, (_, i) => item(`check${i}`, 'review_required', i + 1));
+  const videos = videosOf([...failures, ...checks, item('ready', 'approved', 2), item('film', 'review_required', 20)]);
+  assert.deepEqual(order(videos).slice(0, 2), ['review:film', 'failed:bad9']);
 });
 
-test('inside a step the order is nextAction(): the newest ready video, the oldest one to check and the oldest script', () => {
+test('what waits for him beats a script, however new the script is; among the rest the newest is first, whatever it needs', () => {
+  const videos = (check, ready) => videosOf([item('script', 'scripted', 9), item('check', 'review_required', check), item('ready', 'approved', ready)]);
+  assert.deepEqual(order(videos(8, 1)), ['review:check', 'ready:ready', 'record:script']);
+  assert.deepEqual(order(videos(1, 8)), ['ready:ready', 'review:check', 'record:script'], 'a video he approved after that one came in');
+});
+
+test('the scripts come last, the oldest first', () => {
   const videos = videosOf([
     item('r1', 'approved', 1), item('r2', 'approved', 5), item('c1', 'review_required', 6), item('c2', 'review_required', 2), item('s1', 'scripted', 7), item('s2', 'scripted', 3),
   ]);
-  assert.deepEqual(order(videos), ['ready:r2', 'ready:r1', 'review:c2', 'review:c1', 'record:s2', 'record:s1']);
-  assert.equal(nextItems({ videos })[0].id, nextAction({ videos }).video.id);
+  assert.deepEqual(order(videos), ['review:c1', 'ready:r2', 'review:c2', 'ready:r1', 'record:s2', 'record:s1']);
 });
 
-test('failures come before everything but a stop: a failed post, a post to check, a video that could not be made', () => {
+test('a failed post, a post to check and a video that could not be made stand by the day it happened; only a stop is before everything', () => {
   const videos = videosOf(
     [item('ready', 'approved', 9), item('bad', 'failed', 3), item('live', 'published', 5), item('look', 'scheduled', 4)],
     [post('live', 'published', { platform: 'youtube' }), post('live', 'failed'), post('look', 'needs_reconciliation', { needsManualCheck: true })],
   );
-  assert.deepEqual(order(videos), ['fix:live', 'check:look', 'failed:bad', 'ready:ready']);
+  assert.deepEqual(order(videos), ['ready:ready', 'fix:live', 'check:look', 'failed:bad']);
   assert.deepEqual(order(videos, { stopped: true })[0], 'stopped:');
-  const [first] = nextItems({ videos });
-  assert.equal(first.platform, 'instagram');
-  assert.equal(first.to, 'post');
+  const fix = nextItems({ videos }).find((i) => i.kind === 'fix');
+  assert.equal(fix.platform, 'instagram');
+  assert.equal(fix.to, 'post');
+  const later = videosOf([item('ready', 'approved', 9), item('live', 'published', 5)], [post('live', 'published', { platform: 'youtube' }), post('live', 'failed', { updated_at: '2026-12-10T10:00:00Z' })]);
+  assert.deepEqual(order(later), ['fix:live', 'ready:ready'], 'the day the post failed, not the day the video was made');
 });
 
 test('each item opens the screen the board opens; a video he rejected says so', () => {
@@ -84,7 +93,7 @@ test('a video to check that he put off is new again when it was made again: anot
   assert.deepEqual(order(first, { later: [key] }).at(-1), 'review:a', 'the same make stays put off');
   assert.deepEqual(stillLater([key], { videos: first }), [key]);
   for (const remade of [madeAs('ver_2', '2026-12-20T10:00:00Z'), madeAs('ver_1', '2026-12-21T10:00:00Z')]) {
-    assert.deepEqual(order(remade, { later: [key] }), ['ready:b', 'review:a', 'record:c']);
+    assert.deepEqual(order(remade, { later: [key] }), ['review:a', 'ready:b', 'record:c']);
     assert.deepEqual(stillLater([key], { videos: remade }), []);
   }
 });

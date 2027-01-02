@@ -1,9 +1,9 @@
-// App v5 Home: the one thing now and what comes after it. A stop first, then the videos with a failure only he can fix (newest first), then the shared
-// nextAction() order of the status model (ready, review, record). It used to read the board's columns left to right, so a ready script beat
-// a video waiting for his check. What NEEDS him is the Videos tab "Needs you" and nothing else: an approved video is ready to post, a script
-// is a next idea. Pure: no DOM, no network, no server text.
-import { failures, nextAction, newestFirst, stage as stageOf } from '../../../v2/shared/status-model.js';
-import { tabOf } from '../videos/videos.model.js';
+// App v5 Home: the one thing now and what comes after it. A stop first, then everything that waits for him (a failure, a check, an approved video), the
+// newest first, then the scripts in the order of the status model (the oldest first). Failures used to come first and the oldest check before the newest:
+// a film that came in last night was nowhere on Home. What NEEDS him is the Videos tab "Needs you" and nothing else: an approved video is ready to
+// post, a script is a next idea. Pure: no DOM, no network, no server text.
+import { failures, nextAction, stage as stageOf } from '../../../v2/shared/status-model.js';
+import { failingPost, lastChangedFirst, tabOf } from '../videos/videos.model.js';
 import { columnOf, linkOf } from './board.model.js';
 
 export const STOPPED_ID = 'stopped'; // the stop has no video: this is its key in the "Later" list
@@ -21,7 +21,7 @@ function itemOf(video, kind, { to, platform = '', since = '' } = {}) {
 function failedItem(video, tap) {
   // The key carries when it failed: the same video failing again, after a retry on another screen, is new and not put off.
   if (tap.source === 'render') return itemOf(video, 'failed', { since: video.updatedAt });
-  const post = video.posts.find((p) => p.platform === tap.platform && (tap.fix !== 'check' || p.manualCheck));
+  const post = failingPost(video, tap);
   return itemOf(video, tap.fix === 'check' ? 'check' : 'fix', { to: 'post', platform: tap.platform ?? '', since: post?.updatedAt ?? video.updatedAt });
 }
 
@@ -71,12 +71,13 @@ export function stillLater(later, { videos = [], stopped = false }) {
 export function nextItems({ videos = [], stopped = false, later = [], limit = 3 }) {
   const putOff = new Set(later);
   const fresh = videos.filter((v) => { const mine = oneItem(v); return mine && !putOff.has(mine.key); });
-  const failed = newestFirst(fresh.filter(tapOf));
-  const waiting = inSharedOrder(fresh.filter((v) => !tapOf(v)), limit);
+  const isScript = (v) => OFFERED[tabOf(v)] === 'ideas';
+  const waiting = lastChangedFirst(fresh.filter((v) => !isScript(v)));
+  const scripts = inSharedOrder(fresh.filter(isScript), limit);
   const waits = [stopped ? STOP_ITEM : null, ...videos.map(oneItem)].filter(Boolean);
   const last = later.map((key) => waits.find((item) => item.key === key));
   const first = stopped && !putOff.has(STOPPED_ID) ? [STOP_ITEM] : [];
-  return Object.freeze([...first, ...[...failed, ...waiting].map(oneItem), ...last.filter(Boolean)].slice(0, limit));
+  return Object.freeze([...first, ...[...waiting, ...scripts].map(oneItem), ...last.filter(Boolean)].slice(0, limit));
 }
 
 const ROWS = 2; // of each list

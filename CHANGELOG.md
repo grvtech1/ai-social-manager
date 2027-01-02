@@ -5,6 +5,12 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 2 Jan 2027: a new film stands first
+
+- **"Needs you" starts with the newest.** Since 27 December every failure stood above everything else, however old it was. A film that came in last night was number 11 of 26 on My videos, a small grey line, and on Home it was not shown at all. Now the newest is first on both screens: the new film has the black button on My videos and is the card on Home. A post or a video that stops after that stands above it, by the day it stopped. Drafts are in the same order.
+
+---
+
 ## 1 Jan 2027, later: one story in Ideas is one piece of news
 
 - **Ideas no longer joins different news by one shared word.** "Key findings", "Master Key" and "Key Specifications" stood in one story, and a script made from it would have had all three as its sources. Two articles about one product are now one story only while the product's name is new in the news or suddenly everywhere, as in the days of a launch, or when their headlines are alike. A new version counts as a new name ("Nano Banana 3"). The next look for new stories also takes the stories apart that are joined wrongly now; what you picked or used keeps its sources, and what you removed stays removed.

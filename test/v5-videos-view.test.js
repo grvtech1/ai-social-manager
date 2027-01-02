@@ -39,6 +39,13 @@ test('a missing picture is a plain placeholder; a posted chip shows icons and sa
   assert.match(view({ items: [item('a', 'published')], posts }), /Posted[\s\S]*<span class="sr"> on Instagram and YouTube<\/span>/);
 });
 
+test('a film that came in last night has the first row with the black button, and its chip, though many old failures wait', () => {
+  const failures = Array.from({ length: 12 }, (_, i) => item(`bad${i}`, 'failed', { updated_at: `2026-11-${String(i + 1).padStart(2, '0')}T10:00:00Z` }));
+  const out = view({ items: [...failures, item('film', 'review_required', { updated_at: '2026-12-20T10:00:00Z' })] });
+  const [first] = out.split('<li class="vc').slice(1);
+  assert.match(first, /^">[\s\S]*<span class="chip warn">Needs your check<\/span>[\s\S]*<a class="vl btn y" href="#\/review\/film">Check it</);
+});
+
 test('one next action per row, in every tab', () => {
   const states = ['rendered', 'failed', 'scripted', 'idea', 'approved', 'scheduled', 'published'];
   for (const state of states) for (const extra of [{}, { fromRecording: true }]) assert.equal((view({ items: [item('a', state, extra)] }).match(/<a /g) ?? []).length, 1, state);

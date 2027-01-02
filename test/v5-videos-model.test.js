@@ -143,6 +143,30 @@ test('24 rows at first, newest first, and how many are left', () => {
   assert.deepEqual([rowsOf(more).length, more.hidden], [30, 0]);
 });
 
+// His words, 2 January: a film that came in as a draft was not seen under "Needs you", only by searching. Every failure of the last months stood above it.
+const on = (month, day) => ({ updated_at: new Date(Date.UTC(2026, month - 1, day, 10)).toISOString() });
+const order = (data, tab = 'needs') => rowsOf(page(data, { tab })).map((r) => r.id);
+
+test('the newest is first in every tab: a film made last night stands above the failures of last month', () => {
+  const failures = Array.from({ length: 10 }, (_, i) => item(`bad${i}`, 'failed', on(11, i + 1)));
+  const checks = Array.from({ length: 10 }, (_, i) => item(`check${i}`, 'review_required', on(10, i + 1)));
+  const items = [...failures, ...checks, item('film', 'review_required', on(12, 20))];
+  assert.deepEqual(order({ items }).slice(0, 2), ['film', 'bad9']);
+  assert.deepEqual(order({ items: [...items, item('broken', 'failed', on(12, 21))] }).slice(0, 2), ['broken', 'film'], 'a failure that came after it is above it');
+  const notWritten = item('red', 'idea', { ...on(11, 1), state_reason: 'Script not written: the AI is busy. Press Try again.' });
+  assert.deepEqual(order({ items: [notWritten, item('script', 'scripted', on(12, 1))] }, 'drafts'), ['script', 'red']);
+});
+
+test('a post that stopped after its video last changed counts from then, and the row shows that day', () => {
+  const planned = (day) => post('planned', 'facebook', 'missed', { updated_at: on(12, day).updated_at });
+  const items = [item('planned', 'approved', on(12, 1)), item('film', 'review_required', on(12, 10))];
+  assert.deepEqual(order({ items, posts: [planned(20)] }), ['planned', 'film']);
+  assert.deepEqual(order({ items, posts: [planned(5)] }), ['film', 'planned']);
+  assert.equal(rowsOf(page({ items, posts: [planned(20)] }))[0].date, '20 Dec');
+  const both = [post('planned', 'instagram', 'failed', { updated_at: on(12, 2).updated_at }), planned(20)];
+  assert.equal(order({ items, posts: both })[0], 'planned', 'the later one of two');
+});
+
 test('Posted is grouped by the month it was posted, latest first; the other tabs are one group', () => {
   const posted = (id, at) => [item(id, 'published', { updated_at: '2026-12-20T10:00:00Z' }), post(id, 'youtube', 'published', { published_at: at })];
   const rows = [posted('a', '2026-10-05T10:00:00Z'), posted('b', '2026-12-05T10:00:00Z'), posted('c', '2026-12-15T10:00:00Z')];

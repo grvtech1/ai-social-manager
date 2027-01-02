@@ -80,7 +80,7 @@ function rowView(row, reels, main, quiet, asking) {
 ${goneLine(row.gone)}<a class="vl${main ? ' btn y' : ''}" href="#/${row.to}/${encodeURIComponent(row.id)}">${row.action}<span class="sr">: ${row.title}</span></a>${reels?.has(row.id) ? html`<a class="vreel" href="${reels.get(row.id)}">${RISO.link}<span class="sr">: ${row.title}</span></a>` : ''}${underView(row, asking)}${askView(row, asking)}</li>`;
 }
 
-// One black button: the first row's, when something there waits for him (a red one stands first). Posted rows ask nothing.
+// One black button: the first row's, when something there waits for him (the newest stands first). Posted rows ask nothing.
 const QUIET_AFTER = 3; // the rows that need him which stand out; a list only one row longer stays as it is
 function groupView(g, page, reels, first, asking) {
   const quiet = page.tab === 'needs' && !page.searching && g.rows.length > QUIET_AFTER + 1;
