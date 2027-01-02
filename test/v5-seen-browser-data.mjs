@@ -34,6 +34,6 @@ export async function drawnClip(id, drawings) {
     inputs.push('-loop', '1', '-framerate', '4', '-t', '8', '-i', png);
   }
   const file = path.join(dir, 'final.mp4');
-  await ffmpeg(['-v', 'error', ...inputs, '-filter_complex', `concat=n=${drawings.length}:v=1:a=0`, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', file], { timeoutMs: 60_000 });
+  await ffmpeg(['-v', 'error', ...inputs, '-filter_complex', `concat=n=${drawings.length}:v=1:a=0`, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-metadata', `comment=${id}`, file], { timeoutMs: 60_000 }); // the same drawings are not the same film: one that is on YouTube already stops a post
   return { file, sha: await sha256File(file) };
 }
